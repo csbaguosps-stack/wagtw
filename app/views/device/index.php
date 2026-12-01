@@ -1574,6 +1574,7 @@ if ($dbModels) {
 
     function startQRPoll(sessionId) {
         let attempts = 0;
+        let autoRetried = false;
         clearInterval(qrPollTimer);
         qrPollTimer = setInterval(function () {
             attempts++;
@@ -1586,6 +1587,7 @@ if ($dbModels) {
                 url: BASEURL + '/device/getQR',
                 data: { session_id: sessionId },
                 dataType: 'json',
+                timeout: 8000,
                 success(res) {
                     switch (res.status) {
                         case 'qr_ready':
@@ -1610,15 +1612,32 @@ if ($dbModels) {
                             break;
                         case 'initializing':
                         case 'starting':
+                        case 'reconnecting':
                             if (activeConnectTab === 'qr') {
                                 setQRStatus('info', '⚙️ Menginisialisasi sesi WhatsApp...');
                             }
+                            // Jika masih macet > 12 detik (8x poll), paksa restart sesi QR bersih 1x otomatis
+                            if (attempts >= 8 && !autoRetried && activeConnectTab === 'qr') {
+                                autoRetried = true;
+                                setQRStatus('info', '🔄 Memulai ulang pembuatan QR Code...');
+                                $.post(BASEURL + '/device/startSession', { session_id: sessionId, force_new: 1 });
+                            }
+                            break;
+                        case 'not_found':
+                            if (!autoRetried) {
+                                autoRetried = true;
+                                $.post(BASEURL + '/device/startSession', { session_id: sessionId, force_new: 1 });
+                            }
+                            setQRStatus('info', '⚙️ Memulai sesi WhatsApp...');
                             break;
                         case 'disconnected':
-                            setQRStatus('warning', '⚠️ Sesi terputus atau QR kadaluwarsa. Klik Perbarui.');
+                            clearInterval(qrPollTimer);
+                            $('#qrSpinner').addClass('hidden');
+                            setQRStatus('warning', '⚠️ Koneksi gagal atau QR kadaluwarsa. Klik tombol Perbarui di atas.');
                             break;
                         case 'engine_offline':
                             clearInterval(qrPollTimer);
+                            $('#qrSpinner').addClass('hidden');
                             setQRStatus('error', '🔴 Engine offline.');
                             break;
                     }

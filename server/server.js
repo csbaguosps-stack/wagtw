@@ -24,6 +24,7 @@ const {
     useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     isJidBroadcast,
     isJidGroup,
     jidNormalizedUser,
@@ -2168,15 +2169,15 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
 
     await updateDeviceStatus(sessionId, 'initializing');
 
-    // Ambil versi Baileys (cache 6 jam + timeout 5 detik agar reconnect tidak pernah hang)
-    let version = cachedBaileysVersion || [2, 3000, 1043857760];
+    // Ambil versi WA Web langsung (fetchLatestWaWebVersion) agar tidak terkena 405 Connection Failure akibat versi usang
+    let version = cachedBaileysVersion || [2, 3000, 1056658690];
     let isLatest = true;
     const nowMs = Date.now();
     if (!cachedBaileysVersion || (nowMs - cachedBaileysVersionAt > 6 * 60 * 60 * 1000)) {
         try {
             const v = await Promise.race([
-                fetchLatestBaileysVersion(),
-                new Promise((_, reject) => setTimeout(() => reject(new Error('fetchLatestBaileysVersion timeout (5s)')), 5000))
+                fetchLatestWaWebVersion({}),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('fetchLatestWaWebVersion timeout (4s)')), 4000))
             ]);
             if (v && v.version && Array.isArray(v.version) && v.version.length === 3 && v.version[1] >= 3000) {
                 version = v.version;
@@ -2185,7 +2186,19 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
                 cachedBaileysVersionAt = nowMs;
             }
         } catch (e) {
-            console.warn(`[Baileys] fetchLatestBaileysVersion fallback:`, e.message);
+            console.warn(`[Baileys] fetchLatestWaWebVersion fallback, trying fetchLatestBaileysVersion:`, e.message);
+            try {
+                const v2 = await Promise.race([
+                    fetchLatestBaileysVersion(),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('fetchLatestBaileysVersion timeout (4s)')), 4000))
+                ]);
+                if (v2 && v2.version && Array.isArray(v2.version) && v2.version.length === 3 && v2.version[2] > version[2]) {
+                    version = v2.version;
+                    isLatest = v2.isLatest;
+                    cachedBaileysVersion = version;
+                    cachedBaileysVersionAt = nowMs;
+                }
+            } catch (_) {}
         }
     }
     console.log(`[Baileys] Version: ${version.join('.')} | Latest: ${isLatest}`);
@@ -2388,7 +2401,26 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
                     createSession(sessionId, true, false).catch(console.error);
                 }, delayMs);
             } else {
-                console.log(`[SESSION CLOSED] Session ${sessionId}: Ditutup tanpa kredensial terdaftar.`);
+                // Jika gagal handshake sebelum pairing (misal statusCode 405 karena versi WA Web kadaluwarsa), reset cache versi & coba ulang maks 2x
+                if (statusCode === 405) {
+                    cachedBaileysVersion = null;
+                    cachedBaileysVersionAt = 0;
+                    const unauthRetries = (sessions[sessionId]?.retries || 0) + 1;
+                    sessions[sessionId].retries = unauthRetries;
+                    if (unauthRetries <= 2) {
+                        console.log(`[QR RETRY 405] Session ${sessionId}: Reset versi WA Web & coba generate QR ulang (${unauthRetries}/2)...`);
+                        sessions[sessionId].status = 'initializing';
+                        sessions[sessionId].lastStateChangeAt = Date.now();
+                        sessions[sessionId].reconnectTimeout = setTimeout(() => {
+                            createSession(sessionId, true, false).catch(console.error);
+                        }, 1500);
+                        return;
+                    }
+                }
+                console.log(`[SESSION CLOSED] Session ${sessionId}: Ditutup tanpa kredensial terdaftar (${statusCode || 'unknown'}).`);
+                sessions[sessionId].status = 'disconnected';
+                sessions[sessionId].lastStateChangeAt = Date.now();
+                await updateDeviceStatus(sessionId, 'disconnected');
             }
         }
 
@@ -2891,19 +2923,34 @@ app.post('/api/session/start', authMiddleware, async (req, res) => {
         return res.json({ status: 'already_connected', message: 'Device sudah terhubung.', phone: sessions[sessionId].phone });
     }
 
-    // Jika sesi sedang aktif berjalan (qr atau initializing) dan user TIDAK meminta forceNew, gunakan yang ada
-    if (!forceNew && (sessions[sessionId]?.status === 'qr' || sessions[sessionId]?.status === 'initializing')) {
+    const s = sessions[sessionId];
+    const ageMs = s ? (Date.now() - (s.lastStateChangeAt || 0)) : 999999;
+
+    // Jika QR sudah siap dan tidak meminta forceNew, langsung kembalikan QR yang aktif
+    if (!forceNew && s?.status === 'qr' && s?.qrBase64) {
         return res.json({
-            status: sessions[sessionId].status,
-            message: 'Session sedang aktif.',
-            hasQR: !!sessions[sessionId].qrBase64,
-            qr: sessions[sessionId].qrBase64 || null
+            status: 'qr',
+            message: 'QR siap.',
+            hasQR: true,
+            qr: s.qrBase64
         });
     }
 
-    console.log(`[START] Memulai session: ${sessionId} (forceNew: ${!!forceNew})`);
+    // Hanya gunakan initializing yang masih sangat segar (< 8 detik); jika lebih lama berarti sempat macet dan harus dimulai ulang
+    if (!forceNew && s?.status === 'initializing' && ageMs < 8000) {
+        return res.json({
+            status: s.status,
+            message: 'Session sedang dimulai...',
+            hasQR: false,
+            qr: null
+        });
+    }
 
-    createSession(sessionId, false, !!forceNew).catch(err => console.error('[CREATE ERROR]', err.message));
+    // Jika user membuka Scan QR saat sesi tidak terhubung namun masih ada sisa auth lama/rusak, bersihkan agar QR pasti muncul
+    const shouldForceClean = Boolean(forceNew) || (s?.status !== 'qr' && !s?.qrBase64 && hasValidSessionCreds(sessionId));
+    console.log(`[START] Memulai session: ${sessionId} (forceNew: ${!!forceNew}, cleanAuth: ${shouldForceClean})`);
+
+    createSession(sessionId, false, shouldForceClean).catch(err => console.error('[CREATE ERROR]', err.message));
 
     res.json({ status: 'starting', message: 'Session dimulai. Ambil QR dalam beberapa detik.' });
 });
@@ -2948,7 +2995,7 @@ app.post('/api/reconnect-all', authMiddleware, async (req, res) => {
 // ── GET /api/session/qr/:sessionId ──────────────────────────────────────
 app.get('/api/session/qr/:sessionId', authMiddleware, (req, res) => {
     const s = sessions[req.params.sessionId];
-    if (!s) return res.status(404).json({ status: 'not_found', message: 'Session tidak ditemukan.' });
+    if (!s) return res.json({ status: 'not_found', message: 'Session belum dimulai atau tidak ditemukan.' });
     if (s.status === 'connected') return res.json({ status: 'connected', phone: s.phone });
     if (s.qrBase64) return res.json({ status: 'qr_ready', qr: s.qrBase64 });
     return res.json({ status: s.status || 'initializing', message: 'QR belum siap, harap tunggu...' });
