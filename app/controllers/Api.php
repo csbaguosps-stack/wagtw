@@ -312,21 +312,23 @@ class Api extends Controller {
         $reconnectTriggered = false;
         if ($engineOnline) {
             $activeSessions = $statusRes['activeSessions'] ?? [];
-            $connectedMap = [];
+            $activeStateMap = [];
             foreach ($activeSessions as $as) {
-                if (!empty($as['sessionId']) && ($as['status'] ?? '') === 'connected') {
-                    $connectedMap[$as['sessionId']] = true;
+                if (!empty($as['sessionId'])) {
+                    $activeStateMap[$as['sessionId']] = $as['status'] ?? '';
                 }
             }
 
-            // Cek apakah ada device di database (bukan pending) yang belum connected di memori engine
+            // Cek apakah ada device di database (bukan pending) yang belum aktif/sedang pairing di memori engine
             $db = new Database;
             $db->query("SELECT session_id, status FROM devices WHERE status != 'pending'");
             $devices = $db->resultSet();
 
+            $safeStates = ['connected', 'qr', 'authenticated', 'initializing', 'reconnecting'];
             foreach ($devices as $dev) {
                 $sid = $dev['session_id'] ?? '';
-                if (!empty($sid) && empty($connectedMap[$sid])) {
+                $nodeState = $activeStateMap[$sid] ?? '';
+                if (!empty($sid) && !in_array($nodeState, $safeStates, true)) {
                     $this->callNode('POST', '/api/reconnect-all', []);
                     $reconnectTriggered = true;
                     break;

@@ -1451,7 +1451,13 @@ if ($dbModels) {
                     showQRConnected(res.phone);
                     return;
                 }
-                if (res.status === 'qr' && res.qr) {
+                let initQrShown = false;
+                let initAuthed = false;
+                if (res.status === 'authenticated') {
+                    initAuthed = true;
+                    setQRStatus('info', '🔐 QR berhasil dipindai! Sedang menyelesaikan proses masuk...');
+                } else if (res.status === 'qr' && res.qr) {
+                    initQrShown = true;
                     $('#qrSpinner').addClass('hidden');
                     $('#qrContainer').removeClass('hidden').addClass('flex');
                     $('#qrImage').attr('src', res.qr);
@@ -1459,7 +1465,7 @@ if ($dbModels) {
                 } else {
                     setQRStatus('info', '⏳ Menyiapkan QR Code definisi tinggi...');
                 }
-                startQRPoll(sessionId);
+                startQRPoll(sessionId, initQrShown, initAuthed);
             },
             error() {
                 setQRStatus('error', '❌ Tidak dapat menghubungi engine.');
@@ -1572,9 +1578,11 @@ if ($dbModels) {
         }, 2200);
     }
 
-    function startQRPoll(sessionId) {
+    function startQRPoll(sessionId, initialQrShown = false, initialAuthed = false) {
         let attempts = 0;
         let autoRetried = false;
+        let qrHasBeenShown = initialQrShown;
+        let hasAuthenticated = initialAuthed;
         clearInterval(qrPollTimer);
         qrPollTimer = setInterval(function () {
             attempts++;
@@ -1591,6 +1599,7 @@ if ($dbModels) {
                 success(res) {
                     switch (res.status) {
                         case 'qr_ready':
+                            qrHasBeenShown = true;
                             $('#qrSpinner').addClass('hidden');
                             if (activeConnectTab === 'qr') {
                                 $('#qrContainer').removeClass('hidden').addClass('flex');
@@ -1606,25 +1615,28 @@ if ($dbModels) {
                             showQRConnected(res.phone);
                             break;
                         case 'authenticated': 
-                            setQRStatus('info', '🔐 Kunci terverifikasi! Sedang menyinkronkan data...'); 
+                            hasAuthenticated = true;
+                            setQRStatus('info', '🔐 QR berhasil dipindai! Sedang menyelesaikan proses masuk...'); 
                             $('#qrContainer').addClass('hidden').removeClass('flex'); 
                             $('#qrSpinner').removeClass('hidden'); 
                             break;
                         case 'initializing':
                         case 'starting':
                         case 'reconnecting':
-                            if (activeConnectTab === 'qr') {
+                            if (hasAuthenticated) {
+                                setQRStatus('info', '🔐 Sedang menyelesaikan login WhatsApp...');
+                            } else if (activeConnectTab === 'qr') {
                                 setQRStatus('info', '⚙️ Menginisialisasi sesi WhatsApp...');
                             }
-                            // Jika masih macet > 12 detik (8x poll), paksa restart sesi QR bersih 1x otomatis
-                            if (attempts >= 8 && !autoRetried && activeConnectTab === 'qr') {
+                            // HANYA paksa restart QR jika QR BELUM PERNAH muncul dan BELUM terautentikasi sama sekali (> 15 detik)
+                            if (!qrHasBeenShown && !hasAuthenticated && attempts >= 10 && !autoRetried && activeConnectTab === 'qr') {
                                 autoRetried = true;
                                 setQRStatus('info', '🔄 Memulai ulang pembuatan QR Code...');
                                 $.post(BASEURL + '/device/startSession', { session_id: sessionId, force_new: 1 });
                             }
                             break;
                         case 'not_found':
-                            if (!autoRetried) {
+                            if (!hasAuthenticated && !autoRetried) {
                                 autoRetried = true;
                                 $.post(BASEURL + '/device/startSession', { session_id: sessionId, force_new: 1 });
                             }

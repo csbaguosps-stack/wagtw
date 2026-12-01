@@ -2151,23 +2151,25 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
 
     const existingRetries = sessions[sessionId]?.retries || 0;
     const existingReplacedRetries = sessions[sessionId]?.replacedRetries || 0;
+    const preservedStatus = (isRetry && sessions[sessionId]?.status === 'authenticated') ? 'authenticated' : 'initializing';
     sessions[sessionId] = {
         socket: null,
         qrBase64: null,
         pairingCode: null,
-        status: 'initializing',
+        status: preservedStatus,
         phone: sessions[sessionId]?.phone || null,
         retries: isRetry ? existingRetries : 0,
         replacedRetries: isRetry ? existingReplacedRetries : 0,
         heartbeatFailures: 0,
         lastStateChangeAt: Date.now(),
+        saveCredsQueue: Promise.resolve(),
         store: null,
         storeInterval: null,
         heartbeatInterval: null,
         reconnectTimeout: null
     };
 
-    await updateDeviceStatus(sessionId, 'initializing');
+    await updateDeviceStatus(sessionId, preservedStatus);
 
     // Ambil versi WA Web langsung (fetchLatestWaWebVersion) agar tidak terkena 405 Connection Failure akibat versi usang
     let version = cachedBaileysVersion || [2, 3000, 1056658690];
@@ -2254,12 +2256,28 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
     sessions[sessionId].store = store;
     sessions[sessionId].storeInterval = storeInterval;
 
-    // ── Simpan credentials saat berubah ──────────────────────────────────
-    sock.ev.on('creds.update', saveCreds);
+    // ── Simpan credentials saat berubah (antrean serial agar file creds.json aman sebelum 515 restart) ──
+    let localCredsQueue = Promise.resolve();
+    sock.ev.on('creds.update', () => {
+        localCredsQueue = localCredsQueue.then(() => saveCreds()).catch(() => {});
+        if (sessions[sessionId]) {
+            sessions[sessionId].saveCredsQueue = localCredsQueue;
+        }
+    });
 
     // ── Handle koneksi ────────────────────────────────────────────────────
     sock.ev.on('connection.update', async (update) => {
-        const { connection, lastDisconnect, qr } = update;
+        const { connection, lastDisconnect, qr, isNewLogin } = update;
+
+        // QR / Pairing Code berhasil dipindai & terverifikasi di HP, menunggu restart handshake 515
+        if (isNewLogin) {
+            console.log(`[PAIRING VERIFIED] Session ${sessionId}: HP memindai QR, menyimpan kunci & menyelesaikan login...`);
+            sessions[sessionId].status = 'authenticated';
+            sessions[sessionId].qrBase64 = null;
+            sessions[sessionId].pairingCode = null;
+            sessions[sessionId].lastStateChangeAt = Date.now();
+            await updateDeviceStatus(sessionId, 'authenticated');
+        }
 
         // QR Code tersedia
         if (qr) {
@@ -2275,6 +2293,7 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
                 }
             });
             sessions[sessionId].status = 'qr';
+            sessions[sessionId].lastStateChangeAt = Date.now();
             await updateDeviceStatus(sessionId, 'qr');
         }
 
@@ -2292,6 +2311,11 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
                 sessions[sessionId].heartbeatInterval = null;
             }
 
+            // Pastikan seluruh penulisan creds.json selesai ke disk sebelum memutuskan langkah reconnect
+            try {
+                await (sessions[sessionId]?.saveCredsQueue || localCredsQueue);
+            } catch (_) {}
+
             // Periksa apakah sesi ini sudah memiliki kredensial sah yang terdaftar di disk
             const hasValidCreds = hasValidSessionCreds(sessionId);
 
@@ -2299,14 +2323,15 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
             // WhatsApp sengaja menutup socket pairing dan meminta reconnect instan dengan kredensial baru.
             // JANGAN HAPUS AUTH! Langsung reconnect agar handshaking tuntas.
             if (statusCode === DisconnectReason.restartRequired || statusCode === 515 || statusCode === 428) {
-                console.log(`[RESTART] Session ${sessionId}: Handshake / Restart diminta (${statusCode}). Reconnecting...`);
-                sessions[sessionId].status = 'initializing';
+                console.log(`[RESTART] Session ${sessionId}: Handshake / Restart diminta (${statusCode}). Menyelesaikan login...`);
+                const nextStatus = (sessions[sessionId]?.status === 'authenticated' || hasValidCreds) ? 'authenticated' : 'initializing';
+                sessions[sessionId].status = nextStatus;
                 sessions[sessionId].lastStateChangeAt = Date.now();
                 sessions[sessionId].qrBase64 = null;
                 sessions[sessionId].pairingCode = null;
                 sessions[sessionId].reconnectTimeout = setTimeout(() => {
                     createSession(sessionId, true, false).catch(console.error);
-                }, 1000);
+                }, 1200);
                 return;
             }
 
@@ -2814,8 +2839,8 @@ app.get('/api/status', async (req, res) => {
             if (!hasValidSessionCreds(sid)) continue;
 
             const s = sessions[sid];
-            const isStuckInit = s && (s.status === 'initializing' || s.status === 'reconnecting') && !s.socket && !s.reconnectTimeout && (now - (s.lastStateChangeAt || 0) > 90000);
-            const needsHeal = !s || s.status === 'disconnected' || (!s.socket && !['reconnecting', 'initializing', 'qr'].includes(s.status)) || isStuckInit;
+            const isStuckInit = s && ['initializing', 'reconnecting', 'authenticated'].includes(s.status) && !s.socket && !s.reconnectTimeout && (now - (s.lastStateChangeAt || 0) > 90000);
+            const needsHeal = !s || s.status === 'disconnected' || (!s.socket && !['reconnecting', 'initializing', 'qr', 'authenticated'].includes(s.status)) || isStuckInit;
 
             if (needsHeal) {
                 console.log(`[/api/status AUTO-HEAL] Mengaktifkan sesi terdaftar di latar belakang: ${sid}`);
@@ -2926,6 +2951,16 @@ app.post('/api/session/start', authMiddleware, async (req, res) => {
     const s = sessions[sessionId];
     const ageMs = s ? (Date.now() - (s.lastStateChangeAt || 0)) : 999999;
 
+    // Jika pairing baru saja terverifikasi (authenticated), JANGAN ganggu atau hapus kredensialnya!
+    if (!forceNew && s?.status === 'authenticated') {
+        return res.json({
+            status: 'authenticated',
+            message: 'Kunci terverifikasi! Sedang menyelesaikan login WhatsApp...',
+            hasQR: false,
+            qr: null
+        });
+    }
+
     // Jika QR sudah siap dan tidak meminta forceNew, langsung kembalikan QR yang aktif
     if (!forceNew && s?.status === 'qr' && s?.qrBase64) {
         return res.json({
@@ -2947,7 +2982,7 @@ app.post('/api/session/start', authMiddleware, async (req, res) => {
     }
 
     // Jika user membuka Scan QR saat sesi tidak terhubung namun masih ada sisa auth lama/rusak, bersihkan agar QR pasti muncul
-    const shouldForceClean = Boolean(forceNew) || (s?.status !== 'qr' && !s?.qrBase64 && hasValidSessionCreds(sessionId));
+    const shouldForceClean = Boolean(forceNew) || (!['qr', 'authenticated'].includes(s?.status) && !s?.qrBase64 && hasValidSessionCreds(sessionId));
     console.log(`[START] Memulai session: ${sessionId} (forceNew: ${!!forceNew}, cleanAuth: ${shouldForceClean})`);
 
     createSession(sessionId, false, shouldForceClean).catch(err => console.error('[CREATE ERROR]', err.message));
@@ -3582,8 +3617,8 @@ async function runHourlyAutoReconnect(isManualTrigger = false) {
 
             const currentSession = sessions[sid];
             const isAlive = currentSession?.status === 'connected' && currentSession?.socket && (currentSession?.heartbeatFailures || 0) < 3;
-            const isActivelyTransitioning = currentSession && ['reconnecting', 'initializing'].includes(currentSession.status) &&
-                (currentSession.reconnectTimeout || (now - (currentSession.lastStateChangeAt || 0) < 120000));
+            const isActivelyTransitioning = currentSession && ['reconnecting', 'initializing', 'qr', 'authenticated'].includes(currentSession.status) &&
+                (currentSession.reconnectTimeout || (now - (currentSession.lastStateChangeAt || 0) < 180000));
 
             if (!isAlive && !isActivelyTransitioning) {
                 console.log(`[AUTO-RECONNECT] ⚠️ Sesi ${sid} (${dev.phone || dev.name}) status '${currentSession?.status || dev.status}'. Auto-relogin ke WhatsApp...`);
