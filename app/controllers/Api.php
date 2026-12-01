@@ -303,6 +303,46 @@ class Api extends Controller {
         ]);
     }
 
+    // ─── GET /api/keepalive (Publik, tanpa login - untuk Cron Job & Browser Keepalive) ───
+    public function keepalive()
+    {
+        $statusRes = $this->callNode('GET', '/api/status');
+        $engineOnline = ($statusRes && isset($statusRes['status']) && $statusRes['status'] === 'ok');
+
+        $reconnectTriggered = false;
+        if ($engineOnline) {
+            $activeSessions = $statusRes['activeSessions'] ?? [];
+            $connectedMap = [];
+            foreach ($activeSessions as $as) {
+                if (!empty($as['sessionId']) && ($as['status'] ?? '') === 'connected') {
+                    $connectedMap[$as['sessionId']] = true;
+                }
+            }
+
+            // Cek apakah ada device di database (bukan pending) yang belum connected di memori engine
+            $db = new Database;
+            $db->query("SELECT session_id, status FROM devices WHERE status != 'pending'");
+            $devices = $db->resultSet();
+
+            foreach ($devices as $dev) {
+                $sid = $dev['session_id'] ?? '';
+                if (!empty($sid) && empty($connectedMap[$sid])) {
+                    $this->callNode('POST', '/api/reconnect-all', []);
+                    $reconnectTriggered = true;
+                    break;
+                }
+            }
+        }
+
+        echo json_encode([
+            'status'              => $engineOnline,
+            'engine_online'       => $engineOnline,
+            'uptime'              => $statusRes['uptime'] ?? null,
+            'active_sessions'     => isset($statusRes['activeSessions']) ? count($statusRes['activeSessions']) : 0,
+            'reconnect_triggered' => $reconnectTriggered
+        ]);
+    }
+
     // ─── Alias index -> panduan singkat jika diakses langsung ────────────
     public function index()
     {

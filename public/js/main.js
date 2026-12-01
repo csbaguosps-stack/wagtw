@@ -370,6 +370,18 @@ $(document).ready(function() {
     // Jalankan polling setiap 3.5 detik
     setInterval(pollNewMessages, 3500);
 
+    // Keep-alive & Auto-Relogin ping ke Node Engine setiap 60 detik selama tab browser WAGTW terbuka
+    function keepEngineAlive() {
+        $.ajax({
+            url: BASEURL + '/api/keepalive',
+            type: 'GET',
+            dataType: 'json',
+            timeout: 10000
+        });
+    }
+    keepEngineAlive();
+    setInterval(keepEngineAlive, 60000);
+
     // Initial Active Check
     updateSidebarActive(window.location.href);
 

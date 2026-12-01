@@ -14,7 +14,11 @@ class Device extends Controller {
         $this->nodeUrl  = defined('WA_ENGINE_URL') ? WA_ENGINE_URL : 'http://127.0.0.1:3001';
         $this->apiToken = defined('WA_API_TOKEN') ? WA_API_TOKEN : 'wagtw_secret_token_2024';
 
-        if (!isset($_SESSION['user_id'])) {
+        // Izinkan endpoint autoReconnectCron dipanggil oleh cPanel Cron Job / Task Scheduler tanpa perlu login browser
+        $reqUrl = strtolower(trim($_GET['url'] ?? '', '/'));
+        $isCronEndpoint = ($reqUrl === 'device/autoreconnectcron');
+
+        if (!$isCronEndpoint && !isset($_SESSION['user_id'])) {
             header('Location: ' . BASEURL . '/auth');
             exit;
         }
@@ -533,15 +537,20 @@ class Device extends Controller {
     }
 
     // ─── autoReconnectCron() ───────────────────────────────────────────────
-    // URL ini dapat dipanggil via Cron Job cPanel / Task Scheduler setiap 1 jam:
-    // curl http://domain/wagtw/public/device/autoReconnectCron
+    // URL ini dapat dipanggil via Cron Job cPanel / UptimeRobot tanpa perlu login:
+    // curl -s -k https://wagtw.winseeoptik.com/public/device/autoReconnectCron
     public function autoReconnectCron()
     {
         header('Content-Type: application/json');
+        // 1. Ping status untuk membangunkan cPanel Passenger & memicu auto-heal
+        $status = $this->callNode('GET', '/api/status');
+        // 2. Jalankan reconnect-all untuk seluruh device yang memiliki kredensial sah
         $result = $this->callNode('POST', '/api/reconnect-all', []);
         if ($result === null) {
             echo json_encode(['status' => 'engine_offline', 'message' => 'WAGTW Engine offline.']); return;
         }
+        $result['engine_uptime'] = $status['uptime'] ?? null;
+        $result['active_sessions_count'] = isset($status['activeSessions']) ? count($status['activeSessions']) : 0;
         echo json_encode($result);
     }
 

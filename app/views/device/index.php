@@ -21,8 +21,8 @@ if ($dbModels) {
     <div>
         <div class="flex items-center gap-3 flex-wrap">
             <h2 class="text-2xl font-bold text-gray-800">Manajemen Device</h2>
-            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-full shadow-sm" title="Engine otomatis melakukan auto-reconnect dan health check setiap 1 jam">
-                <span class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span> Auto-Reconnect: 1 Jam
+            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-full shadow-sm" title="Engine otomatis melakukan auto-reconnect, auto-relogin, dan health check setiap 2 menit">
+                <span class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span> Auto-Relogin: 2 Menit
             </span>
         </div>
         <p class="text-sm text-gray-500 mt-1">Kelola sesi WhatsApp Multi-Device. Powered by <strong class="text-emerald-600 font-semibold">WAGTW Engine</strong>.</p>

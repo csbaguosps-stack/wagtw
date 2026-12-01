@@ -188,11 +188,38 @@ if (!fs.existsSync(AUTH_DIR)) fs.mkdirSync(AUTH_DIR, { recursive: true });
 // Silent logger untuk Baileys (supaya terminal tidak banjir log)
 const baileysLogger = pino({ level: 'silent' });
 
+// Cache versi Baileys agar reconnect tidak hang saat fetch ke web.whatsapp.com
+let cachedBaileysVersion = null;
+let cachedBaileysVersionAt = 0;
+
+// URL keepalive publik (otomatis terdeteksi dari request PHP/Apache atau dari .env)
+let detectedPublicKeepaliveUrl = (process.env.WA_KEEPALIVE_URL || '').trim();
+
+// Helper cek kredensial sah di disk untuk suatu sessionId
+function hasValidSessionCreds(sessionId) {
+    if (!sessionId) return false;
+    const credsPath = path.join(AUTH_DIR, sessionId, 'creds.json');
+    if (!fs.existsSync(credsPath)) return false;
+    try {
+        const c = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
+        return Boolean(c?.me?.id || c?.registered);
+    } catch (_) {
+        return false;
+    }
+}
+
 // ─── Middleware ───────────────────────────────────────────────────────────────
 app.use(cors());
 
 // Strip /server prefix if request routed through cPanel CloudLinux Passenger
 app.use((req, res, next) => {
+    const hadServerPrefix = req.url.startsWith('/server/') || req.url === '/server' || req.url.startsWith('/server?');
+    if (!detectedPublicKeepaliveUrl && req.headers.host && !/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req.headers.host)) {
+        const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+        const basePath = hadServerPrefix ? '/server' : '';
+        detectedPublicKeepaliveUrl = `${proto}://${req.headers.host}${basePath}/api/status`;
+    }
+
     if (req.url.startsWith('/server/')) {
         req.url = req.url.substring(7);
     } else if (req.url === '/server' || req.url.startsWith('/server?')) {
@@ -2122,6 +2149,7 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
     }
 
     const existingRetries = sessions[sessionId]?.retries || 0;
+    const existingReplacedRetries = sessions[sessionId]?.replacedRetries || 0;
     sessions[sessionId] = {
         socket: null,
         qrBase64: null,
@@ -2129,6 +2157,9 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
         status: 'initializing',
         phone: sessions[sessionId]?.phone || null,
         retries: isRetry ? existingRetries : 0,
+        replacedRetries: isRetry ? existingReplacedRetries : 0,
+        heartbeatFailures: 0,
+        lastStateChangeAt: Date.now(),
         store: null,
         storeInterval: null,
         heartbeatInterval: null,
@@ -2137,17 +2168,25 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
 
     await updateDeviceStatus(sessionId, 'initializing');
 
-    // Ambil versi Baileys (dengan fallback versi modern WA Web yang kompatibel dengan WhatsApp Business)
-    let version = [2, 3000, 1043857760];
+    // Ambil versi Baileys (cache 6 jam + timeout 5 detik agar reconnect tidak pernah hang)
+    let version = cachedBaileysVersion || [2, 3000, 1043857760];
     let isLatest = true;
-    try {
-        const v = await fetchLatestBaileysVersion();
-        if (v && v.version && Array.isArray(v.version) && v.version.length === 3 && v.version[1] >= 3000) {
-            version = v.version;
-            isLatest = v.isLatest;
+    const nowMs = Date.now();
+    if (!cachedBaileysVersion || (nowMs - cachedBaileysVersionAt > 6 * 60 * 60 * 1000)) {
+        try {
+            const v = await Promise.race([
+                fetchLatestBaileysVersion(),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('fetchLatestBaileysVersion timeout (5s)')), 5000))
+            ]);
+            if (v && v.version && Array.isArray(v.version) && v.version.length === 3 && v.version[1] >= 3000) {
+                version = v.version;
+                isLatest = v.isLatest;
+                cachedBaileysVersion = version;
+                cachedBaileysVersionAt = nowMs;
+            }
+        } catch (e) {
+            console.warn(`[Baileys] fetchLatestBaileysVersion fallback:`, e.message);
         }
-    } catch (e) {
-        console.warn(`[Baileys] fetchLatestBaileysVersion fallback:`, e.message);
     }
     console.log(`[Baileys] Version: ${version.join('.')} | Latest: ${isLatest}`);
 
@@ -2241,16 +2280,7 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
             }
 
             // Periksa apakah sesi ini sudah memiliki kredensial sah yang terdaftar di disk
-            const credsPath = path.join(sessionAuthDir, 'creds.json');
-            let hasValidCreds = false;
-            if (fs.existsSync(credsPath)) {
-                try {
-                    const c = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
-                    if (c?.me?.id || c?.registered) {
-                        hasValidCreds = true;
-                    }
-                } catch (_) { }
-            }
+            const hasValidCreds = hasValidSessionCreds(sessionId);
 
             // 1. RESTART REQUIRED (Code 515) atau HANDSHAKE PAIRING SUKSES (Code 428)
             // WhatsApp sengaja menutup socket pairing dan meminta reconnect instan dengan kredensial baru.
@@ -2258,6 +2288,7 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
             if (statusCode === DisconnectReason.restartRequired || statusCode === 515 || statusCode === 428) {
                 console.log(`[RESTART] Session ${sessionId}: Handshake / Restart diminta (${statusCode}). Reconnecting...`);
                 sessions[sessionId].status = 'initializing';
+                sessions[sessionId].lastStateChangeAt = Date.now();
                 sessions[sessionId].qrBase64 = null;
                 sessions[sessionId].pairingCode = null;
                 sessions[sessionId].reconnectTimeout = setTimeout(() => {
@@ -2273,6 +2304,7 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
                 try { fs.rmSync(sessionAuthDir, { recursive: true, force: true }); } catch (e) { }
 
                 sessions[sessionId].status = 'disconnected';
+                sessions[sessionId].lastStateChangeAt = Date.now();
                 sessions[sessionId].qrBase64 = null;
                 sessions[sessionId].pairingCode = null;
                 sessions[sessionId].retries = 0;
@@ -2282,12 +2314,29 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
             }
 
             // 3. CONNECTION REPLACED (440)
+            // Pada cPanel Passenger, overlap worker saat restart sering memicu 440 sementara.
+            // Tunggu 20 detik agar worker lama mati lalu auto-relogin kembali hingga 5x percobaan.
             if (statusCode === DisconnectReason.connectionReplaced) {
-                console.log(`[REPLACED] Session ${sessionId}: Sesi dibuka di perangkat/browser lain.`);
-                sessions[sessionId].status = 'disconnected';
+                const replacedRetries = (sessions[sessionId]?.replacedRetries || 0) + 1;
+                sessions[sessionId].replacedRetries = replacedRetries;
                 sessions[sessionId].qrBase64 = null;
                 sessions[sessionId].pairingCode = null;
                 sessions[sessionId].socket = null;
+
+                if (hasValidCreds && replacedRetries <= 5) {
+                    console.log(`[REPLACED AUTO-RELOGIN] Session ${sessionId}: Koneksi tergantikan (440), mencoba relogin otomatis ${replacedRetries}/5 dalam 20 detik...`);
+                    sessions[sessionId].status = 'reconnecting';
+                    sessions[sessionId].lastStateChangeAt = Date.now();
+                    await updateDeviceStatus(sessionId, 'reconnecting');
+                    sessions[sessionId].reconnectTimeout = setTimeout(() => {
+                        createSession(sessionId, true, false).catch(console.error);
+                    }, 20000);
+                    return;
+                }
+
+                console.log(`[REPLACED] Session ${sessionId}: Sesi dibuka di perangkat/browser lain.`);
+                sessions[sessionId].status = 'disconnected';
+                sessions[sessionId].lastStateChangeAt = Date.now();
                 await updateDeviceStatus(sessionId, 'disconnected');
                 return;
             }
@@ -2296,6 +2345,7 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
             if (!hasValidCreds && (statusCode === DisconnectReason.timedOut || statusCode === 408)) {
                 console.log(`[TIMEOUT QR] Session ${sessionId}: QR Code kadaluwarsa karena tidak di-scan (408).`);
                 sessions[sessionId].status = 'disconnected';
+                sessions[sessionId].lastStateChangeAt = Date.now();
                 sessions[sessionId].qrBase64 = null;
                 sessions[sessionId].pairingCode = null;
                 sessions[sessionId].socket = null;
@@ -2313,6 +2363,7 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
                 // Device sudah terdaftar dengan kredensial sah: JANGAN ubah ke 'disconnected'!
                 // Tandai 'reconnecting' agar frontend dan PHP tetap mempertahankan status koneksi
                 sessions[sessionId].status = 'reconnecting';
+                sessions[sessionId].lastStateChangeAt = Date.now();
                 await updateDeviceStatus(sessionId, 'reconnecting');
 
                 const retries = (sessions[sessionId]?.retries || 0) + 1;
@@ -2353,20 +2404,34 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
             sessions[sessionId].qrBase64 = null;
             sessions[sessionId].pairingCode = null;
             sessions[sessionId].retries = 0;
+            sessions[sessionId].replacedRetries = 0;
+            sessions[sessionId].heartbeatFailures = 0;
+            sessions[sessionId].lastStateChangeAt = Date.now();
             await updateDeviceStatus(sessionId, 'connected', phone);
 
             // Bersihkan interval heartbeat lama jika ada
             if (sessions[sessionId].heartbeatInterval) {
                 clearInterval(sessions[sessionId].heartbeatInterval);
             }
-            // Heartbeat setiap 25 detik: kirim presence update agar socket WhatsApp tidak idle-kill oleh ISP/NAT/cPanel
+            // Heartbeat setiap 25 detik: kirim presence update agar socket WhatsApp tidak idle-kill & deteksi zombie socket
             sessions[sessionId].heartbeatInterval = setInterval(async () => {
                 try {
                     if (sessions[sessionId]?.status === 'connected' && sessions[sessionId]?.socket) {
                         await sessions[sessionId].socket.sendPresenceUpdate('available');
+                        sessions[sessionId].heartbeatFailures = 0;
                     }
                 } catch (e) {
-                    console.warn(`[HEARTBEAT WARN] Session ${sessionId} ping failed: ${e.message}`);
+                    const failCount = (sessions[sessionId]?.heartbeatFailures || 0) + 1;
+                    if (sessions[sessionId]) {
+                        sessions[sessionId].heartbeatFailures = failCount;
+                    }
+                    console.warn(`[HEARTBEAT WARN] Session ${sessionId} ping failed (${failCount}/3): ${e.message}`);
+                    if (failCount >= 3 && hasValidSessionCreds(sessionId)) {
+                        console.log(`[HEARTBEAT RECOVERY] Session ${sessionId} zombie socket terdeteksi. Memulai auto-relogin...`);
+                        clearInterval(sessions[sessionId].heartbeatInterval);
+                        sessions[sessionId].heartbeatInterval = null;
+                        createSession(sessionId, true, false).catch(console.error);
+                    }
                 }
             }, 25000);
         }
@@ -2708,17 +2773,21 @@ app.get('/', (req, res) => {
 });
 
 app.get('/api/status', async (req, res) => {
-    // Auto-heal: jika ada device terdaftar di DB yang belum aktif di memori sesi engine
+    // Auto-heal: jika ada device terdaftar dengan kredensial sah di disk yang belum aktif di memori engine
     try {
-        const devs = await dbQuery("SELECT session_id, status FROM devices WHERE status IN ('connected','reconnecting')");
+        const devs = await dbQuery("SELECT session_id, status FROM devices WHERE status != 'pending'");
+        const now = Date.now();
         for (const dev of devs) {
             const sid = dev.session_id;
-            if (!sessions[sid] || (!sessions[sid].socket && sessions[sid].status !== 'reconnecting' && sessions[sid].status !== 'initializing')) {
-                const credsPath = path.join(AUTH_DIR, sid, 'creds.json');
-                if (fs.existsSync(credsPath)) {
-                    console.log(`[/api/status AUTO-HEAL] Mengaktifkan sesi terdaftar di latar belakang: ${sid}`);
-                    createSession(sid, false, false).catch(() => {});
-                }
+            if (!hasValidSessionCreds(sid)) continue;
+
+            const s = sessions[sid];
+            const isStuckInit = s && (s.status === 'initializing' || s.status === 'reconnecting') && !s.socket && !s.reconnectTimeout && (now - (s.lastStateChangeAt || 0) > 90000);
+            const needsHeal = !s || s.status === 'disconnected' || (!s.socket && !['reconnecting', 'initializing', 'qr'].includes(s.status)) || isStuckInit;
+
+            if (needsHeal) {
+                console.log(`[/api/status AUTO-HEAL] Mengaktifkan sesi terdaftar di latar belakang: ${sid}`);
+                createSession(sid, false, false).catch(() => {});
             }
         }
     } catch (_) {}
@@ -2872,7 +2941,7 @@ app.post('/api/session/reconnect', authMiddleware, async (req, res) => {
 
 // ── POST /api/reconnect-all ──────────────────────────────────────────────
 app.post('/api/reconnect-all', authMiddleware, async (req, res) => {
-    runHourlyAutoReconnect().catch(err => console.error('[RECONNECT ALL ERR]', err.message));
+    runHourlyAutoReconnect(true).catch(err => console.error('[RECONNECT ALL ERR]', err.message));
     res.json({ status: 'success', message: 'Auto-reconnect untuk seluruh device terdaftar sedang dijalankan.' });
 });
 
@@ -2974,27 +3043,28 @@ app.post('/api/session/pairing-code', authMiddleware, async (req, res) => {
 app.post('/api/session/logout/:sessionId', authMiddleware, async (req, res) => {
     const { sessionId } = req.params;
     const s = sessions[sessionId];
-    if (!s?.socket) return res.status(404).json({ status: 'error', message: 'Session tidak aktif.' });
+    const authDir = path.join(AUTH_DIR, sessionId);
 
-    try {
-        if (s.storeInterval) clearInterval(s.storeInterval);
-        await s.socket.logout();
+    const cleanupSessionData = async () => {
+        if (s?.storeInterval) clearInterval(s.storeInterval);
+        if (s?.heartbeatInterval) clearInterval(s.heartbeatInterval);
+        if (s?.reconnectTimeout) clearTimeout(s.reconnectTimeout);
         delete sessions[sessionId];
-
-        // Hapus folder auth agar bisa scan QR ulang
-        const authDir = path.join(AUTH_DIR, sessionId);
         if (fs.existsSync(authDir)) {
             try { fs.rmSync(authDir, { recursive: true, force: true }); } catch (e) { }
         }
-
         await updateDeviceStatus(sessionId, 'pending');
+    };
+
+    try {
+        if (s?.socket) {
+            await s.socket.logout().catch(() => {});
+        }
+        await cleanupSessionData();
         res.json({ status: 'success', message: 'Device berhasil di-logout.' });
     } catch (err) {
         console.error('[LOGOUT ERROR]', err.message);
-        // Paksa hapus meskipun error
-        if (s.storeInterval) clearInterval(s.storeInterval);
-        delete sessions[sessionId];
-        updateDeviceStatus(sessionId, 'pending');
+        await cleanupSessionData();
         res.json({ status: 'success', message: 'Session dihapus.' });
     }
 });
@@ -3428,72 +3498,86 @@ async function processBroadcasts() {
 setInterval(processBroadcasts, 5000);
 
 
-// ─── Auto-Reconnect Setiap 1 Jam (Hourly Watchdog & Auto-Reconnect) ───────────
-const AUTO_RECONNECT_INTERVAL_MS = 60 * 60 * 1000; // 1 Jam (3600000 ms)
+// ─── Auto-Reconnect Watchdog Setiap 2 Menit ────────────────────────────────────
+const AUTO_RECONNECT_INTERVAL_MS = 2 * 60 * 1000; // 2 Menit (120000 ms)
+let isAutoReconnectRunning = false;
 
-async function runHourlyAutoReconnect() {
-    console.log(`\n[AUTO-RECONNECT 1 JAM] 🕒 Memulai siklus auto-reconnect berkala 1 jam...`);
+async function runHourlyAutoReconnect(isManualTrigger = false) {
+    if (isAutoReconnectRunning) {
+        return { status: 'skipped', message: 'Auto-reconnect masih berjalan.' };
+    }
+    isAutoReconnectRunning = true;
+
+    if (isManualTrigger) {
+        console.log(`\n[AUTO-RECONNECT] 🔄 Memulai siklus auto-reconnect manual/cron...`);
+    }
+
     try {
-        const devices = await dbQuery("SELECT id, session_id, name, phone, status FROM devices");
+        const devices = await dbQuery("SELECT id, session_id, name, phone, status FROM devices WHERE status != 'pending'");
         if (!devices || !devices.length) {
-            console.log(`[AUTO-RECONNECT 1 JAM] Tidak ada device terdaftar di database.`);
             return { count: 0, reconnected: 0 };
         }
 
         let reconnectedCount = 0;
+        const now = Date.now();
+
         for (const dev of devices) {
             const sid = dev.session_id;
-            const authPath = path.join(AUTH_DIR, sid);
-            const credsPath = path.join(authPath, 'creds.json');
-
-            let hasValidCreds = false;
-            if (fs.existsSync(credsPath)) {
-                try {
-                    const c = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
-                    if (c?.me?.id || c?.registered) hasValidCreds = true;
-                } catch (_) { }
-            }
-
-            if (!hasValidCreds) {
-                // Perangkat belum scan QR / belum pernah login, lewati
+            if (!hasValidSessionCreds(sid)) {
+                // Perangkat belum scan QR / sudah logout manual, lewati
                 continue;
             }
 
             // Jika sedang ada antrean broadcast aktif di server, tunda reconnect agar pengiriman tidak terputus
             if (Object.keys(activeCampaignsLocks).length > 0) {
-                console.log(`[AUTO-RECONNECT 1 JAM] Sesi ${sid} (${dev.phone || dev.name}): Ditunda karena broadcast sedang aktif.`);
                 continue;
             }
 
             const currentSession = sessions[sid];
-            const isAlive = currentSession?.status === 'connected' && currentSession?.socket;
+            const isAlive = currentSession?.status === 'connected' && currentSession?.socket && (currentSession?.heartbeatFailures || 0) < 3;
+            const isActivelyTransitioning = currentSession && ['reconnecting', 'initializing'].includes(currentSession.status) &&
+                (currentSession.reconnectTimeout || (now - (currentSession.lastStateChangeAt || 0) < 120000));
 
-            if (!isAlive) {
-                console.log(`[AUTO-RECONNECT 1 JAM] ⚠️ Sesi ${sid} (${dev.phone || dev.name}) saat ini '${dev.status}'. Menghubungkan ulang ke WhatsApp sekarang...`);
+            if (!isAlive && !isActivelyTransitioning) {
+                console.log(`[AUTO-RECONNECT] ⚠️ Sesi ${sid} (${dev.phone || dev.name}) status '${currentSession?.status || dev.status}'. Auto-relogin ke WhatsApp...`);
                 createSession(sid, false, false).catch(err => {
-                    console.error(`[AUTO-RECONNECT 1 JAM ERR] Sesi ${sid}:`, err.message);
+                    console.error(`[AUTO-RECONNECT ERR] Sesi ${sid}:`, err.message);
                 });
                 reconnectedCount++;
-            } else {
-                console.log(`[AUTO-RECONNECT 1 JAM] ✓ Sesi ${sid} (${dev.phone || dev.name}) aktif dan terhubung. Menjaga koneksi tetap hangat.`);
+                // Jeda 3 detik antar device agar tidak terjadi spike beban
+                await new Promise(r => setTimeout(r, 3000));
+            } else if (isAlive) {
                 try {
                     currentSession.socket.sendPresenceUpdate('available').catch(() => {});
                 } catch (_) {}
             }
-
-            // Jeda 3 detik antar device agar tidak terjadi beban spike bersamaan
-            await new Promise(r => setTimeout(r, 3000));
         }
-        console.log(`[AUTO-RECONNECT 1 JAM] ✅ Siklus auto-reconnect selesai (${reconnectedCount} sesi diproses).\n`);
+
+        if (reconnectedCount > 0 || isManualTrigger) {
+            console.log(`[AUTO-RECONNECT] ✅ Siklus selesai (${reconnectedCount} sesi dipulihkan).\n`);
+        }
         return { count: devices.length, reconnected: reconnectedCount };
     } catch (err) {
-        console.error('[AUTO-RECONNECT 1 JAM FATAL]', err.message);
+        console.error('[AUTO-RECONNECT FATAL]', err.message);
         return { error: err.message };
+    } finally {
+        isAutoReconnectRunning = false;
     }
 }
 
-// Jalankan watchdog & auto-reconnect setiap 1 jam
-setInterval(runHourlyAutoReconnect, AUTO_RECONNECT_INTERVAL_MS);
+// Jalankan watchdog & auto-reconnect setiap 2 menit
+setInterval(() => runHourlyAutoReconnect(false), AUTO_RECONNECT_INTERVAL_MS);
+
+// Self-Keepalive untuk cPanel Phusion Passenger agar proses Node.js tidak ditidurkan (idle kill setiap 5 menit)
+setInterval(async () => {
+    if (!isHostingEnv || !detectedPublicKeepaliveUrl) return;
+    try {
+        const controller = new AbortController();
+        const t = setTimeout(() => controller.abort(), 5000);
+        await fetch(detectedPublicKeepaliveUrl, { method: 'GET', signal: controller.signal }).catch(() => {});
+        clearTimeout(t);
+    } catch (_) {}
+}, 90 * 1000);
 
 // Bersihkan data mute expired & otomatis balas pesan yang tertunda setiap 15 detik
 setInterval(cleanupExpiredMutedContacts, 15 * 1000);
@@ -3515,7 +3599,7 @@ async function restoreSessionsFromDB() {
         `);
 
         const devices = await dbQuery(
-            "SELECT session_id, status FROM devices WHERE status IN ('connected','qr','initializing','disconnected')"
+            "SELECT session_id, status FROM devices WHERE status != 'pending'"
         );
         if (!devices.length) {
             console.log('[RESTORE] Tidak ada sesi yang perlu di-restore.');
@@ -3523,20 +3607,7 @@ async function restoreSessionsFromDB() {
         }
         console.log(`[RESTORE] Memeriksa ${devices.length} sesi untuk di-restore...`);
         for (const device of devices) {
-            const authPath = path.join(AUTH_DIR, device.session_id);
-            const credsPath = path.join(authPath, 'creds.json');
-
-            let hasValidCreds = false;
-            if (fs.existsSync(credsPath)) {
-                try {
-                    const creds = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
-                    if (creds?.me?.id || creds?.registered) {
-                        hasValidCreds = true;
-                    }
-                } catch (e) { }
-            }
-
-            if (hasValidCreds) {
+            if (hasValidSessionCreds(device.session_id)) {
                 console.log(`[RESTORE] Memulai sesi terdaftar: ${device.session_id}`);
                 createSession(device.session_id).catch(e =>
                     console.error(`[RESTORE ERROR] ${device.session_id}:`, e.message)
@@ -3564,7 +3635,7 @@ function onServerReady(listeningOn) {
     console.log('╠═══════════════════════════════════════════════════╣');
     console.log(`║  Port   : ${String(listeningOn).padEnd(40)}║`);
     console.log(`║  Token  : ${API_TOKEN.substring(0, 20).padEnd(40)}║`);
-    console.log(`║  Node.js: ${String(process.version + ' (Disarankan v22.x)').padEnd(40)}║`);
+    console.log(`║  Node.js: ${String(process.version + ' (Disarankan v20.x LTS)').padEnd(40)}║`);
     console.log('║  Groq AI: ENABLED (auto-switch)                   ║');
     console.log('╚═══════════════════════════════════════════════════╝');
     console.log('');
