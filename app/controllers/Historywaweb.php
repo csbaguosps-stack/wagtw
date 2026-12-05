@@ -71,11 +71,11 @@ class Historywaweb extends Controller {
             $contact = trim($c['contact_phone']);
             if (empty($contact)) continue;
 
-            // Format tanggal/jam
+            // Format tanggal/jam (menyertakan detik jika hari ini atau jam:menit)
             $createdAt = $c['last_created_at'];
             $msgDate   = date('Y-m-d', strtotime($createdAt));
             if ($msgDate === $today) {
-                $timeFormatted = date('H:i', strtotime($createdAt));
+                $timeFormatted = date('H:i:s', strtotime($createdAt));
             } elseif ($msgDate === $yesterday) {
                 $timeFormatted = 'Kemarin';
             } else {
@@ -94,8 +94,19 @@ class Historywaweb extends Controller {
             // Format nomor kontak tampil
             $formattedPhone = $this->formatPhoneNumber($contact);
 
-            // Preview teks pesan
+            // Preview teks pesan / media
             $msgText = $c['last_message'] ?? '';
+            $msgType = $c['last_msg_type'] ?? 'text';
+            if (empty(trim($msgText)) && !empty($c['last_media_path'])) {
+                $mediaLabels = [
+                    'image' => '📷 Foto',
+                    'video' => '🎥 Video',
+                    'audio' => '🎵 Audio',
+                    'document' => '📄 File/Dokumen',
+                    'sticker' => '🎭 Stiker'
+                ];
+                $msgText = $mediaLabels[$msgType] ?? '📎 Lampiran';
+            }
             $msgPreview = mb_substr($msgText, 0, 48) . (mb_strlen($msgText) > 48 ? '...' : '');
 
             $conversations[] = [
@@ -108,7 +119,8 @@ class Historywaweb extends Controller {
                 'avatar_color'    => $avatarColor,
                 'avatar_text'     => $avatarText,
                 'last_message'    => $msgPreview,
-                'last_msg_type'   => $c['last_msg_type'] ?? 'text',
+                'last_msg_type'   => $msgType,
+                'last_media_path' => $c['last_media_path'] ?? null,
                 'last_direction'  => $c['last_direction'],
                 'last_status'     => $c['last_status'] ?? 'sent',
                 'time_formatted'  => $timeFormatted,
@@ -165,15 +177,27 @@ class Historywaweb extends Controller {
                 $dateLabel = strtoupper(date('d F Y', strtotime($created)));
             }
 
+            $mediaPath = $m['media_path'] ?? null;
+            $mediaUrl = null;
+            $fileName = null;
+            if (!empty($mediaPath)) {
+                $cleanRel = ltrim(str_replace('\\', '/', $mediaPath), '/');
+                $mediaUrl = BASEURL . '/' . $cleanRel;
+                $fileName = basename($cleanRel);
+            }
+
             $formatted[] = [
                 'id'            => (int)$m['id'],
                 'wa_msg_id'     => $m['wa_msg_id'] ?? null,
                 'direction'     => $m['direction'], // 'in' atau 'out'
                 'message'       => $m['message'] ?? '',
                 'msg_type'      => $m['msg_type'] ?? 'text',
+                'media_path'    => $mediaPath,
+                'media_url'     => $mediaUrl,
+                'file_name'     => $fileName,
                 'status'        => $m['status'] ?? 'sent',
                 'created_at'    => $created,
-                'time'          => date('H:i', strtotime($created)),
+                'time'          => date('H:i:s', strtotime($created)),
                 'date_key'      => $dateOnly,
                 'date_label'    => $dateLabel,
                 'from_phone'    => $m['from_phone'],
@@ -196,7 +220,7 @@ class Historywaweb extends Controller {
     }
 
     /**
-     * AJAX: Kirim balasan langsung dari WhatsApp Web UI
+     * AJAX: Kirim balasan atau pesan baru (teks + opsional foto/file) dari WhatsApp Web UI
      */
     public function sendMessage()
     {
@@ -207,14 +231,32 @@ class Historywaweb extends Controller {
         $contact  = trim($_POST['contact'] ?? '');
         $message  = trim($_POST['message'] ?? '');
 
-        if (!$deviceId || empty($contact) || empty($message)) {
-            echo json_encode(['status' => 'error', 'message' => 'Device, nomor kontak, dan isi pesan wajib diisi!']);
+        $hasMediaUpload = (!empty($_FILES['media']['name']) && isset($_FILES['media']['error']) && $_FILES['media']['error'] === UPLOAD_ERR_OK);
+
+        if (!$deviceId || empty($contact) || (empty($message) && !$hasMediaUpload)) {
+            echo json_encode(['status' => 'error', 'message' => 'Device, nomor kontak tujuan, dan pesan/file wajib diisi!']);
             return;
         }
 
-        $cleanTo = preg_replace('/[^0-9]/', '', $contact);
-        $userId  = $this->getVisibleUserIdsString();
-        $device  = $this->model('HistoryWaWeb_model')->getDeviceById($deviceId, $userId);
+        // Normalisasi nomor Indonesia (08xx / 8xx -> 628xx) jika bukan ID grup
+        $cleanTo = $contact;
+        if (strpos($contact, '-') === false) {
+            $digits = preg_replace('/[^0-9]/', '', $contact);
+            if (substr($digits, 0, 1) === '0') {
+                $digits = '62' . substr($digits, 1);
+            } elseif (substr($digits, 0, 1) === '8' && strlen($digits) >= 9) {
+                $digits = '62' . $digits;
+            }
+            $cleanTo = $digits;
+        }
+
+        if (empty($cleanTo) || strlen(preg_replace('/[^0-9]/', '', $cleanTo)) < 8) {
+            echo json_encode(['status' => 'error', 'message' => 'Nomor WhatsApp tujuan tidak valid!']);
+            return;
+        }
+
+        $userId = $this->getVisibleUserIdsString();
+        $device = $this->model('HistoryWaWeb_model')->getDeviceById($deviceId, $userId);
 
         if (!$device) {
             echo json_encode(['status' => 'error', 'message' => 'Device WhatsApp tidak ditemukan!']);
@@ -226,12 +268,61 @@ class Historywaweb extends Controller {
             return;
         }
 
-        // Panggil Node.js engine Baileys untuk mengirim pesan
-        $nodeResult = $this->callNode('POST', '/api/send', [
+        // Tangani upload foto / dokumen jika dilampirkan
+        $mediaPath = null;
+        $origFileName = null;
+        $mimeType = null;
+
+        if ($hasMediaUpload) {
+            $file = $_FILES['media'];
+            $maxBytes = 20 * 1024 * 1024; // Maksimal 20 MB
+            if ($file['size'] > $maxBytes) {
+                echo json_encode(['status' => 'error', 'message' => 'Ukuran file melebihi batas maksimal 20 MB.']);
+                return;
+            }
+
+            $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+            $blockedExts = ['php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'phar', 'pl', 'py', 'jsp', 'asp', 'sh', 'cgi', 'exe', 'bat', 'cmd', 'js', 'htm', 'html'];
+            if (empty($ext) || in_array($ext, $blockedExts, true)) {
+                echo json_encode(['status' => 'error', 'message' => 'Format file .' . htmlspecialchars($ext) . ' tidak diizinkan demi keamanan.']);
+                return;
+            }
+
+            $ym = date('Y-m');
+            $relDir = 'uploads/waweb/' . $ym;
+            $absDir = dirname(__DIR__, 2) . '/public/' . $relDir;
+            if (!is_dir($absDir)) {
+                mkdir($absDir, 0777, true);
+            }
+
+            $origFileName = basename($file['name']);
+            $safeBase = preg_replace('/[^a-zA-Z0-9._-]/', '_', pathinfo($origFileName, PATHINFO_FILENAME));
+            $safeBase = substr($safeBase, 0, 40) ?: 'file';
+            $storedName = time() . '_' . uniqid() . '_' . $safeBase . '.' . $ext;
+            $targetFile = $absDir . '/' . $storedName;
+
+            if (!move_uploaded_file($file['tmp_name'], $targetFile)) {
+                echo json_encode(['status' => 'error', 'message' => 'Gagal menyimpan file lampiran ke server.']);
+                return;
+            }
+
+            $mediaPath = $relDir . '/' . $storedName;
+            $mimeType = !empty($file['type']) ? $file['type'] : (function_exists('mime_content_type') ? mime_content_type($targetFile) : 'application/octet-stream');
+        }
+
+        // Panggil Node.js engine Baileys untuk mengirim pesan (teks + media jika ada)
+        $payload = [
             'sessionId' => $device['session_id'],
             'to'        => $cleanTo,
             'message'   => $message,
-        ]);
+        ];
+        if ($mediaPath) {
+            $payload['mediaPath'] = $mediaPath;
+            $payload['fileName']  = $origFileName;
+            $payload['mimeType']  = $mimeType;
+        }
+
+        $nodeResult = $this->callNode('POST', '/api/send', $payload);
 
         if ($nodeResult === null) {
             echo json_encode(['status' => 'error', 'message' => 'WhatsApp Gateway Engine offline atau tidak merespon.']);
@@ -240,9 +331,12 @@ class Historywaweb extends Controller {
 
         if (isset($nodeResult['status']) && $nodeResult['status'] === 'success') {
             echo json_encode([
-                'status'  => 'success',
-                'message' => 'Pesan berhasil terkirim!',
-                'data'    => $nodeResult
+                'status'     => 'success',
+                'message'    => 'Pesan berhasil terkirim!',
+                'contact'    => $cleanTo,
+                'media_path' => $mediaPath,
+                'media_url'  => $mediaPath ? (BASEURL . '/' . $mediaPath) : null,
+                'data'       => $nodeResult
             ]);
         } else {
             $errMsg = $nodeResult['message'] ?? 'Gagal mengirim pesan melalui WhatsApp Gateway.';

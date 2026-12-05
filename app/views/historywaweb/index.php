@@ -43,6 +43,18 @@ $pageTitle = $data['title'] ?? 'History WA Web';
             </div>
         </div>
 
+        <!-- Tulis Pesan Baru Button -->
+        <button type="button" id="btn-open-new-chat-top" class="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all active:scale-95 cursor-pointer" title="Tulis Pesan ke Nomor Baru">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <span>Pesan Baru</span>
+        </button>
+
+        <!-- Full Screen Toggle Button -->
+        <button type="button" id="btn-toggle-fullscreen" class="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:text-emerald-600 shadow-xs transition-all cursor-pointer" title="Perbesar Layar Penuh seperti WhatsApp Web">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+            <span class="hidden sm:inline">Layar Penuh</span>
+        </button>
+
         <!-- Reload Button -->
         <button id="btn-manual-reload" class="p-2 bg-white hover:bg-gray-50 border border-gray-200 rounded-xl text-gray-600 hover:text-emerald-600 shadow-xs transition-all" title="Segarkan Data Sekarang">
             <svg id="reload-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
@@ -53,31 +65,40 @@ $pageTitle = $data['title'] ?? 'History WA Web';
 <!-- ════════════════════════════════════════════════════════════════════════════ -->
 <!--  WHATSAPP WEB MAIN CONTAINER (SPLIT PANE)                                     -->
 <!-- ════════════════════════════════════════════════════════════════════════════ -->
-<div class="bg-white rounded-3xl shadow-sm border border-gray-200/80 flex overflow-hidden h-[calc(100vh-12rem)] min-h-[580px] max-h-[820px] relative">
+<div id="waweb-main-container" class="bg-white rounded-3xl shadow-sm border border-gray-200/80 flex overflow-hidden h-[calc(100vh-12rem)] min-h-[580px] max-h-[820px] relative transition-all duration-200">
 
     <!-- ──────────────────────────────────────────────────────────────────────── -->
     <!--  LEFT PANE: DAFTAR CHAT / KONTAK                                         -->
     <!-- ──────────────────────────────────────────────────────────────────────── -->
     <div id="waweb-left-pane" class="w-full md:w-[360px] lg:w-[410px] flex-shrink-0 flex flex-col border-r border-gray-200/80 bg-white z-10 transition-all duration-200">
         <!-- Header Panel Kiri -->
-        <div class="p-3.5 bg-[#f0f2f5] border-b border-gray-200 flex items-center justify-between">
-            <div class="flex items-center gap-2.5">
-                <div class="w-9 h-9 rounded-full bg-emerald-600 flex items-center justify-center text-white font-bold text-xs shadow-xs">
+        <div class="p-3.5 bg-[#f0f2f5] border-b border-gray-200 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-full bg-emerald-600 flex items-center justify-center text-white font-bold text-xs shadow-xs shrink-0">
                     WA
                 </div>
-                <div>
+                <div class="min-w-0">
                     <h3 class="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                         WhatsApp Chats
                         <span id="badge-total-chats" class="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.2 rounded-full">0</span>
                     </h3>
-                    <p class="text-[10px] text-gray-400" id="label-active-device">Semua Device</p>
+                    <p class="text-[10px] text-gray-400 truncate" id="label-active-device">Semua Device</p>
                 </div>
             </div>
 
-            <!-- Auto-sync live indicator -->
-            <div class="flex items-center gap-1 text-[11px] text-emerald-700 bg-white px-2 py-1 rounded-lg border border-emerald-200 shadow-2xs font-semibold">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
-                <span>Auto-Sync</span>
+            <!-- Action Icons di Header Panel Kiri: New Chat, Fullscreen & Auto-Sync -->
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" id="btn-open-new-chat" class="p-1.5 bg-white hover:bg-emerald-50 text-gray-600 hover:text-emerald-700 rounded-lg border border-gray-200 shadow-2xs transition cursor-pointer" title="Tulis Pesan Baru ke Nomor Tujuan">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                </button>
+                <button type="button" id="btn-toggle-fullscreen-inner" class="p-1.5 bg-white hover:bg-emerald-50 text-gray-600 hover:text-emerald-700 rounded-lg border border-gray-200 shadow-2xs transition cursor-pointer" title="Layar Penuh / Keluar Layar Penuh (Esc)">
+                    <svg id="fullscreen-icon-enter" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+                    <svg id="fullscreen-icon-exit" class="w-4 h-4 hidden text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 9V4H4m0 0l5 5m6-5h5v5m0-5l-5 5M9 15v5H4m0 0l5-5m6 5h5v-5m0 5l-5-5"/></svg>
+                </button>
+                <div class="flex items-center gap-1 text-[10.5px] text-emerald-700 bg-white px-2 py-1 rounded-lg border border-emerald-200 shadow-2xs font-semibold">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
+                    <span>Live</span>
+                </div>
             </div>
         </div>
 
@@ -206,18 +227,41 @@ $pageTitle = $data['title'] ?? 'History WA Web';
             </div>
 
             <!-- Bottom Reply & Send Bar -->
-            <div class="bg-[#f0f2f5] border-t border-gray-200 px-4 py-3 z-10 shrink-0">
+            <div class="bg-[#f0f2f5] border-t border-gray-200 px-4 py-3 z-10 shrink-0 space-y-2">
+                <!-- Preview Media / File Sebelum Dikirim -->
+                <div id="chat-media-preview-bar" class="hidden bg-white border border-emerald-200 rounded-2xl p-2.5 flex items-center justify-between gap-3 shadow-2xs">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div id="chat-media-thumb-wrap" class="w-12 h-12 rounded-xl bg-emerald-50 flex items-center justify-center overflow-hidden shrink-0 border border-emerald-100">
+                            <img id="chat-media-thumb" src="" alt="Preview" class="hidden w-full h-full object-cover">
+                            <svg id="chat-media-doc-icon" class="w-6 h-6 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <p id="chat-media-filename" class="text-xs font-bold text-gray-800 truncate">file.jpg</p>
+                            <p id="chat-media-filesize" class="text-[11px] text-gray-400">0 KB</p>
+                        </div>
+                    </div>
+                    <button type="button" id="btn-remove-media" class="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition cursor-pointer shrink-0" title="Batalkan Lampiran">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
                 <form id="form-send-message" class="flex items-center gap-2">
                     <input type="hidden" id="active-chat-device-id" value="">
                     <input type="hidden" id="active-chat-contact" value="">
+                    <input type="file" id="chat-media-input" class="hidden" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar">
+
+                    <!-- Tombol Lampirkan Foto / File -->
+                    <button type="button" id="btn-attach-media" class="w-10 h-10 rounded-2xl bg-white hover:bg-gray-100 border border-gray-200 text-gray-600 hover:text-emerald-600 flex items-center justify-center shadow-2xs transition-all shrink-0 cursor-pointer" title="Kirim Foto atau File (atau Paste Gambar langsung)">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>
+                    </button>
 
                     <!-- Input Teks Chat -->
                     <div class="flex-1 relative">
-                        <textarea id="chat-input-text" rows="1" placeholder="Ketik pesan WhatsApp (tekan Enter untuk kirim)..." class="w-full bg-white border border-gray-200 rounded-2xl px-4 py-2.5 text-xs md:text-sm text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-400 focus:border-emerald-500 outline-none transition resize-none max-h-32 shadow-xs"></textarea>
+                        <textarea id="chat-input-text" rows="1" placeholder="Ketik pesan WhatsApp atau tempel foto (Enter untuk kirim)..." class="w-full bg-white border border-gray-200 rounded-2xl px-4 py-2.5 text-xs md:text-sm text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-400 focus:border-emerald-500 outline-none transition resize-none max-h-32 shadow-xs"></textarea>
                     </div>
 
                     <!-- Tombol Kirim -->
-                    <button type="submit" id="btn-send-message" class="w-10 h-10 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 transition-all shrink-0" title="Kirim Pesan (Enter)">
+                    <button type="submit" id="btn-send-message" class="w-10 h-10 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 transition-all shrink-0 cursor-pointer" title="Kirim Pesan (Enter)">
                         <svg class="w-4 h-4 transform rotate-45 -ml-0.5" fill="currentColor" viewBox="0 0 20 20"><path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z"/></svg>
                     </button>
                 </form>
@@ -227,6 +271,82 @@ $pageTitle = $data['title'] ?? 'History WA Web';
 
     </div>
 
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════════════ -->
+<!--  MODAL: TULIS PESAN BARU KE NOMOR TUJUAN                                    -->
+<!-- ════════════════════════════════════════════════════════════════════════════ -->
+<div id="waweb-new-chat-modal" class="hidden fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-gray-100 w-full max-w-md overflow-hidden">
+        <div class="px-5 py-4 bg-[#008069] text-white flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+                <div>
+                    <h4 class="text-sm font-bold">Tulis Pesan WhatsApp Baru</h4>
+                    <p class="text-[11px] text-emerald-100">Mulai obrolan baru atau kirim pesan ke nomor tujuan</p>
+                </div>
+            </div>
+            <button type="button" id="btn-close-new-chat" class="p-1 hover:bg-white/15 rounded-lg transition cursor-pointer">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <form id="form-new-chat" class="p-5 space-y-4">
+            <div>
+                <label class="block text-xs font-bold text-gray-700 mb-1.5">Device Pengirim</label>
+                <select id="new-chat-device-id" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 focus:ring-2 focus:ring-emerald-500 outline-none">
+                    <?php if (empty($devices)): ?>
+                        <option value="0">Belum ada device terdaftar</option>
+                    <?php else: ?>
+                        <?php foreach ($devices as $d): ?>
+                            <option value="<?= $d['id'] ?>" data-name="<?= htmlspecialchars($d['name'] ?: 'Device #' . $d['id']) ?>" data-phone="<?= htmlspecialchars($d['phone'] ?: '') ?>" data-status="<?= htmlspecialchars($d['status']) ?>">
+                                <?= ($d['status'] === 'connected' ? '🟢' : '🔴') ?> <?= htmlspecialchars($d['name'] ?: 'Device #' . $d['id']) ?> (<?= htmlspecialchars($d['phone'] ?: 'Belum Terhubung') ?>)
+                            </option>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-gray-700 mb-1.5">Nomor WhatsApp Tujuan</label>
+                <input type="text" id="new-chat-phone" placeholder="Contoh: 081234567890 atau 6281234567890" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none" required>
+                <p class="text-[11px] text-gray-400 mt-1">Awalan 0 akan otomatis diubah menjadi kode negara 62.</p>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-gray-700 mb-1.5">Pesan Pertama <span class="font-normal text-gray-400">(opsional, atau langsung buka chat)</span></label>
+                <textarea id="new-chat-message" rows="3" placeholder="Ketik pesan yang ingin langsung dikirim..." class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none resize-none"></textarea>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button type="button" id="btn-open-chat-room" class="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition cursor-pointer">
+                    Buka Ruang Chat
+                </button>
+                <button type="submit" id="btn-send-new-chat" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition cursor-pointer">
+                    Kirim Pesan
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════════════ -->
+<!--  MODAL: IMAGE LIGHTBOX ZOOM (ALA WHATSAPP WEB)                               -->
+<!-- ════════════════════════════════════════════════════════════════════════════ -->
+<div id="waweb-lightbox-modal" class="hidden fixed inset-0 z-[70] bg-black/85 backdrop-blur-xs flex-col items-center justify-center p-4">
+    <div class="w-full max-w-4xl flex items-center justify-between text-white mb-3">
+        <span id="lightbox-caption" class="text-xs md:text-sm font-medium truncate pr-4">Pratinjau Gambar</span>
+        <div class="flex items-center gap-2 shrink-0">
+            <a id="lightbox-download" href="#" download class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 rounded-lg text-xs font-semibold transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                <span>Unduh</span>
+            </a>
+            <button type="button" id="btn-close-lightbox" class="p-1.5 bg-white/15 hover:bg-red-500/80 rounded-lg transition cursor-pointer">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+    </div>
+    <img id="lightbox-img" src="" alt="Preview" class="max-h-[82vh] max-w-full rounded-xl shadow-2xl object-contain">
 </div>
 
 <!-- ════════════════════════════════════════════════════════════════════════════ -->
@@ -243,6 +363,8 @@ $pageTitle = $data['title'] ?? 'History WA Web';
     let isSending = false;
     let pollIntervalId = null;
     let lastConversationsJson = '';
+    let selectedMediaFile = null;
+    let isFullscreen = false;
 
     // Inisialisasi saat halaman dimuat
     function initWaWeb() {
@@ -251,12 +373,13 @@ $pageTitle = $data['title'] ?? 'History WA Web';
         bindGlobalEvents();
     }
 
-    // Format jam 24 jam HH:mm lokal untuk bubble optimistik
+    // Format jam 24 jam HH:mm:ss lokal untuk bubble optimistik
     function formatCurrentTime() {
         const d = new Date();
         const h = String(d.getHours()).padStart(2, '0');
         const m = String(d.getMinutes()).padStart(2, '0');
-        return h + ':' + m;
+        const s = String(d.getSeconds()).padStart(2, '0');
+        return h + ':' + m + ':' + s;
     }
 
     function startPolling() {
@@ -639,9 +762,80 @@ $pageTitle = $data['title'] ?? 'History WA Web';
     }
 
     // ─── BUAT HTML BUBBLE PESAN ALA WHATSAPP WEB ──────────────────────────────
+    function buildMediaHtml(m) {
+        const mediaUrl = m.media_url || '';
+        if (!mediaUrl) return '';
+
+        const msgType = (m.msg_type || '').toLowerCase();
+        const fileName = m.file_name || mediaUrl.split('/').pop() || 'file';
+        const ext = (fileName.split('.').pop() || '').toLowerCase();
+
+        const isImage = msgType === 'image' || msgType === 'sticker' || ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext);
+        const isVideo = msgType === 'video' || ['mp4', 'mov', '3gp', 'webm', 'mkv'].includes(ext);
+        const isAudio = msgType === 'audio' || ['mp3', 'ogg', 'wav', 'm4a', 'aac'].includes(ext);
+
+        if (isImage) {
+            const safeUrl = escapeHtml(mediaUrl);
+            const safeCap = escapeHtml(m.message && m.message !== '📷 Foto' && m.message !== '🎭 Stiker' ? m.message : fileName);
+            return `
+                <div class="mb-1.5 overflow-hidden rounded-xl bg-black/5">
+                    <img src="${safeUrl}" alt="${safeCap}" loading="lazy"
+                         data-lightbox-url="${safeUrl}" data-lightbox-caption="${safeCap}"
+                         class="waweb-lightbox-trigger ${msgType === 'sticker' ? 'max-h-40 max-w-40 object-contain' : 'max-h-72 w-auto max-w-full object-cover'} rounded-xl cursor-pointer hover:opacity-95 transition">
+                </div>
+            `;
+        }
+
+        if (isVideo) {
+            return `
+                <div class="mb-1.5 overflow-hidden rounded-xl bg-black">
+                    <video controls preload="metadata" class="max-h-72 w-full rounded-xl">
+                        <source src="${escapeHtml(mediaUrl)}">
+                        Browser Anda tidak mendukung pemutaran video.
+                    </video>
+                </div>
+            `;
+        }
+
+        if (isAudio) {
+            return `
+                <div class="mb-1.5">
+                    <audio controls preload="metadata" class="w-56 md:w-64 h-10">
+                        <source src="${escapeHtml(mediaUrl)}">
+                    </audio>
+                </div>
+            `;
+        }
+
+        // Dokumen / File (PDF, Office, ZIP, dll.) ala kartu file WhatsApp Web
+        const displayExt = (ext || 'FILE').toUpperCase().slice(0, 5);
+        return `
+            <a href="${escapeHtml(mediaUrl)}" target="_blank" download="${escapeHtml(fileName)}"
+               class="mb-1.5 flex items-center gap-3 p-2.5 rounded-xl bg-black/5 hover:bg-black/10 border border-black/5 transition group/file">
+                <div class="w-10 h-10 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold text-[10px] shrink-0 shadow-2xs">
+                    ${escapeHtml(displayExt)}
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="text-xs font-bold text-gray-800 truncate">${escapeHtml(fileName)}</p>
+                    <p class="text-[10px] text-gray-500">Klik untuk membuka / mengunduh file</p>
+                </div>
+                <svg class="w-4 h-4 text-gray-500 group-hover/file:text-emerald-700 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            </a>
+        `;
+    }
+
     function buildMessageBubbleHtml(m) {
         const isOut = (m.direction === 'out');
-        const formattedText = formatWhatsAppText(m.message);
+        const mediaHtml = buildMediaHtml(m);
+
+        // Sembunyikan teks placeholder default (misal "📷 Foto") jika media visualnya sudah tampil
+        let rawMsgText = m.message || '';
+        if (mediaHtml && ['📷 Foto', '🎥 Video', '🎭 Stiker'].includes(rawMsgText.trim())) {
+            rawMsgText = '';
+        } else if (mediaHtml && m.msg_type === 'document' && rawMsgText.startsWith('📄 ')) {
+            rawMsgText = '';
+        }
+        const formattedText = rawMsgText ? formatWhatsAppText(rawMsgText) : '';
 
         // Checkmarks untuk bubble keluar
         let checkmarkHtml = '';
@@ -661,7 +855,8 @@ $pageTitle = $data['title'] ?? 'History WA Web';
             return `
                 <div class="flex justify-end mb-2 group msg-item" id="msg-row-${m.id}">
                     <div class="max-w-[85%] md:max-w-[72%] bg-[#d9fdd3] rounded-2xl rounded-tr-none px-3.5 py-2 shadow-xs text-gray-900 text-xs md:text-sm relative">
-                        <div class="whitespace-pre-wrap break-words leading-relaxed select-text">${formattedText}</div>
+                        ${mediaHtml}
+                        ${formattedText ? `<div class="whitespace-pre-wrap break-words leading-relaxed select-text">${formattedText}</div>` : ''}
                         <div class="flex items-center justify-end text-[10px] text-gray-500 mt-1 select-none">
                             <span>${m.time}</span>
                             ${checkmarkHtml}
@@ -677,7 +872,8 @@ $pageTitle = $data['title'] ?? 'History WA Web';
             return `
                 <div class="flex justify-start mb-2 group msg-item" id="msg-row-${m.id}">
                     <div class="max-w-[85%] md:max-w-[72%] bg-white rounded-2xl rounded-tl-none px-3.5 py-2 shadow-xs text-gray-900 text-xs md:text-sm relative border border-gray-100">
-                        <div class="whitespace-pre-wrap break-words leading-relaxed select-text">${formattedText}</div>
+                        ${mediaHtml}
+                        ${formattedText ? `<div class="whitespace-pre-wrap break-words leading-relaxed select-text">${formattedText}</div>` : ''}
                         <div class="flex items-center justify-end text-[10px] text-gray-400 mt-1 select-none">
                             <span>${m.time}</span>
                             <button type="button" onclick="deleteSingleMessage(${m.id})" class="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 ml-2 transition" title="Hapus pesan ini">
@@ -722,39 +918,65 @@ $pageTitle = $data['title'] ?? 'History WA Web';
         const contact  = $('#active-chat-contact').val();
         const input    = $('#chat-input-text');
         const message  = input.val().trim();
+        const fileToSend = selectedMediaFile;
 
-        if (!deviceId || !contact || !message) return;
+        if (!deviceId || !contact || (!message && !fileToSend)) return;
 
         isSending = true;
         const sendBtn = $('#btn-send-message');
         sendBtn.prop('disabled', true).addClass('opacity-75');
 
+        // Hapus empty state jika ini pesan pertama pada kontak baru
+        $('#waweb-messages-container').find('.flex-col.items-center.justify-center.h-full').remove();
+
         // Optimistic UI Append dengan kelas temp-bubble
         const tempId = 'temp-' + Date.now();
+        let previewObjUrl = null;
+        let optMsgType = 'text';
+        let optFileName = fileToSend ? fileToSend.name : null;
+
+        if (fileToSend) {
+            previewObjUrl = URL.createObjectURL(fileToSend);
+            if (fileToSend.type.startsWith('image/')) optMsgType = 'image';
+            else if (fileToSend.type.startsWith('video/')) optMsgType = 'video';
+            else if (fileToSend.type.startsWith('audio/')) optMsgType = 'audio';
+            else optMsgType = 'document';
+        }
+
         const tempMsg = {
             id: tempId,
             direction: 'out',
-            message: message,
+            message: message || (fileToSend ? (optMsgType === 'image' ? '📷 Foto' : '📄 ' + optFileName) : ''),
+            msg_type: optMsgType,
+            media_url: previewObjUrl,
+            file_name: optFileName,
             time: formatCurrentTime(),
             status: 'pending'
         };
         const tempBubbleHtml = $(buildMessageBubbleHtml(tempMsg))
             .addClass('temp-bubble')
-            .attr('data-msg-text', message);
+            .attr('data-msg-text', tempMsg.message);
 
         $('#waweb-messages-container').append(tempBubbleHtml);
         scrollToBottom();
 
+        const formData = new FormData();
+        formData.append('device_id', deviceId);
+        formData.append('contact', contact);
+        formData.append('message', message);
+        if (fileToSend) {
+            formData.append('media', fileToSend);
+        }
+
         input.val('').focus();
+        clearSelectedMedia();
 
         $.ajax({
             url: BASEURL + '/historywaweb/sendMessage',
             type: 'POST',
-            data: {
-                device_id: deviceId,
-                contact: contact,
-                message: message
-            },
+            data: formData,
+            processData: false,
+            contentType: false,
             dataType: 'json',
             success: function(res) {
                 if (res.status === 'success') {
@@ -771,6 +993,7 @@ $pageTitle = $data['title'] ?? 'History WA Web';
                 $(`#msg-row-${tempId}`).remove();
             },
             complete: function() {
+                if (previewObjUrl) URL.revokeObjectURL(previewObjUrl);
                 isSending = false;
                 sendBtn.prop('disabled', false).removeClass('opacity-75');
             }
@@ -975,6 +1198,231 @@ $pageTitle = $data['title'] ?? 'History WA Web';
         const clean = activeConversation.contact_phone.replace(/[^0-9]/g, '');
         navigator.clipboard.writeText(clean).then(() => {
             Swal.fire({ icon: 'success', title: 'Tersalin!', text: 'Nomor WhatsApp berhasil disalin ke clipboard.', timer: 1000, showConfirmButton: false });
+        });
+    });
+
+    // ─── FITUR FULLSCREEN ALA WHATSAPP WEB ───────────────────────────────────
+    function setFullscreenMode(enable) {
+        isFullscreen = enable;
+        const container = $('#waweb-main-container');
+        if (enable) {
+            container.removeClass('rounded-3xl border h-[calc(100vh-12rem)] min-h-[580px] max-h-[820px] relative')
+                     .addClass('fixed inset-0 z-50 h-screen w-screen max-h-none rounded-none border-0');
+            $('#fullscreen-icon-enter').addClass('hidden');
+            $('#fullscreen-icon-exit').removeClass('hidden');
+        } else {
+            container.removeClass('fixed inset-0 z-50 h-screen w-screen max-h-none rounded-none border-0')
+                     .addClass('rounded-3xl border h-[calc(100vh-12rem)] min-h-[580px] max-h-[820px] relative');
+            $('#fullscreen-icon-exit').addClass('hidden');
+            $('#fullscreen-icon-enter').removeClass('hidden');
+        }
+    }
+
+    $('#btn-toggle-fullscreen, #btn-toggle-fullscreen-inner').on('click', function() {
+        setFullscreenMode(!isFullscreen);
+    });
+
+    $(document).on('keydown.wawebEsc', function(e) {
+        if (e.key === 'Escape') {
+            if (!$('#waweb-lightbox-modal').hasClass('hidden')) {
+                closeWaWebLightbox();
+            } else if (!$('#waweb-new-chat-modal').hasClass('hidden')) {
+                closeNewChatModal();
+            } else if (isFullscreen) {
+                setFullscreenMode(false);
+            }
+        }
+    });
+
+    // ─── FITUR LAMPIRAN FOTO / FILE & PASTE GAMBAR ────────────────────────────
+    function handleSelectedFile(file) {
+        if (!file) return;
+        if (file.size > 20 * 1024 * 1024) {
+            Swal.fire({ icon: 'warning', title: 'File Terlalu Besar', text: 'Ukuran file maksimal 20 MB.' });
+            return;
+        }
+        selectedMediaFile = file;
+        $('#chat-media-filename').text(file.name || 'lampiran');
+        const kb = file.size / 1024;
+        $('#chat-media-filesize').text(kb >= 1024 ? (kb / 1024).toFixed(2) + ' MB' : Math.round(kb) + ' KB');
+
+        if (file.type && file.type.startsWith('image/')) {
+            const reader = new FileReader();
+            reader.onload = function(ev) {
+                $('#chat-media-thumb').attr('src', ev.target.result).removeClass('hidden');
+                $('#chat-media-doc-icon').addClass('hidden');
+            };
+            reader.readAsDataURL(file);
+        } else {
+            $('#chat-media-thumb').addClass('hidden').attr('src', '');
+            $('#chat-media-doc-icon').removeClass('hidden');
+        }
+        $('#chat-media-preview-bar').removeClass('hidden').addClass('flex');
+    }
+
+    function clearSelectedMedia() {
+        selectedMediaFile = null;
+        $('#chat-media-input').val('');
+        $('#chat-media-thumb').attr('src', '').addClass('hidden');
+        $('#chat-media-doc-icon').removeClass('hidden');
+        $('#chat-media-preview-bar').addClass('hidden').removeClass('flex');
+    }
+
+    $('#btn-attach-media').on('click', function() {
+        $('#chat-media-input').trigger('click');
+    });
+
+    $('#chat-media-input').on('change', function() {
+        if (this.files && this.files[0]) {
+            handleSelectedFile(this.files[0]);
+        }
+    });
+
+    $('#btn-remove-media').on('click', clearSelectedMedia);
+
+    // Mendukung Paste Gambar langsung dari clipboard ke kotak pesan (seperti WA Web)
+    $('#chat-input-text').on('paste', function(e) {
+        const items = (e.originalEvent || e).clipboardData?.items;
+        if (!items) return;
+        for (let i = 0; i < items.length; i++) {
+            if (items[i].type && items[i].type.indexOf('image') !== -1) {
+                const file = items[i].getAsFile();
+                if (file) {
+                    e.preventDefault();
+                    handleSelectedFile(file);
+                    break;
+                }
+            }
+        }
+    });
+
+    // ─── LIGHTBOX PREVIEW GAMBAR ──────────────────────────────────────────────
+    window.openWaWebLightbox = function(url, caption) {
+        $('#lightbox-img').attr('src', url);
+        $('#lightbox-caption').text(caption || 'Pratinjau Gambar');
+        $('#lightbox-download').attr('href', url);
+        $('#waweb-lightbox-modal').removeClass('hidden').addClass('flex');
+    };
+
+    $(document).on('click', '.waweb-lightbox-trigger', function() {
+        const el = $(this);
+        openWaWebLightbox(el.attr('data-lightbox-url'), el.attr('data-lightbox-caption'));
+    });
+
+    function closeWaWebLightbox() {
+        $('#waweb-lightbox-modal').addClass('hidden').removeClass('flex');
+        $('#lightbox-img').attr('src', '');
+    }
+
+    $('#btn-close-lightbox').on('click', closeWaWebLightbox);
+    $('#waweb-lightbox-modal').on('click', function(e) {
+        if (e.target === this) closeWaWebLightbox();
+    });
+
+    // ─── FITUR TULIS PESAN BARU KE NOMOR TUJUAN ───────────────────────────────
+    function normalizePhoneTarget(raw) {
+        let digits = String(raw || '').replace(/[^0-9]/g, '');
+        if (!digits) return '';
+        if (digits.startsWith('0')) {
+            digits = '62' + digits.substring(1);
+        } else if (digits.startsWith('8') && digits.length >= 9) {
+            digits = '62' + digits;
+        }
+        return digits;
+    }
+
+    function formatPhoneDisplay(digits) {
+        if (!digits) return '';
+        if (digits.startsWith('62')) {
+            return '+62 ' + digits.slice(2, 5) + '-' + digits.slice(5, 9) + '-' + digits.slice(9);
+        }
+        return '+' + digits;
+    }
+
+    function openNewChatModal() {
+        const filterDev = parseInt($('#waweb-device-filter').val()) || 0;
+        if (filterDev > 0 && $(`#new-chat-device-id option[value="${filterDev}"]`).length > 0) {
+            $('#new-chat-device-id').val(filterDev);
+        }
+        $('#new-chat-phone').val('');
+        $('#new-chat-message').val('');
+        $('#waweb-new-chat-modal').removeClass('hidden').addClass('flex');
+        setTimeout(() => $('#new-chat-phone').focus(), 100);
+    }
+
+    function closeNewChatModal() {
+        $('#waweb-new-chat-modal').addClass('hidden').removeClass('flex');
+    }
+
+    $('#btn-open-new-chat, #btn-open-new-chat-top').on('click', openNewChatModal);
+    $('#btn-close-new-chat').on('click', closeNewChatModal);
+    $('#waweb-new-chat-modal').on('click', function(e) {
+        if (e.target === this) closeNewChatModal();
+    });
+
+    function openTargetChatRoom(deviceId, cleanPhone) {
+        const opt = $(`#new-chat-device-id option[value="${deviceId}"]`);
+        const devName = opt.attr('data-name') || ('Device #' + deviceId);
+        const devPhone = opt.attr('data-phone') || '';
+        const avatarText = cleanPhone.length >= 2 ? cleanPhone.slice(-2) : 'WA';
+        closeNewChatModal();
+        openConversation(deviceId, cleanPhone, formatPhoneDisplay(cleanPhone), devName, devPhone, 'bg-emerald-600', avatarText);
+    }
+
+    $('#btn-open-chat-room').on('click', function() {
+        const deviceId = parseInt($('#new-chat-device-id').val()) || 0;
+        const cleanPhone = normalizePhoneTarget($('#new-chat-phone').val());
+        if (!deviceId) {
+            Swal.fire({ icon: 'warning', title: 'Pilih Device', text: 'Silakan pilih device WhatsApp pengirim terlebih dahulu.' });
+            return;
+        }
+        if (!cleanPhone || cleanPhone.length < 8) {
+            Swal.fire({ icon: 'warning', title: 'Nomor Tidak Valid', text: 'Masukkan nomor WhatsApp tujuan yang valid.' });
+            return;
+        }
+        openTargetChatRoom(deviceId, cleanPhone);
+    });
+
+    $('#form-new-chat').on('submit', function(e) {
+        e.preventDefault();
+        const deviceId = parseInt($('#new-chat-device-id').val()) || 0;
+        const cleanPhone = normalizePhoneTarget($('#new-chat-phone').val());
+        const msgText = $('#new-chat-message').val().trim();
+
+        if (!deviceId) {
+            Swal.fire({ icon: 'warning', title: 'Pilih Device', text: 'Silakan pilih device WhatsApp pengirim terlebih dahulu.' });
+            return;
+        }
+        if (!cleanPhone || cleanPhone.length < 8) {
+            Swal.fire({ icon: 'warning', title: 'Nomor Tidak Valid', text: 'Masukkan nomor WhatsApp tujuan yang valid.' });
+            return;
+        }
+
+        if (!msgText) {
+            openTargetChatRoom(deviceId, cleanPhone);
+            return;
+        }
+
+        const btn = $('#btn-send-new-chat').prop('disabled', true).text('Mengirim...');
+        $.ajax({
+            url: BASEURL + '/historywaweb/sendMessage',
+            type: 'POST',
+            data: { device_id: deviceId, contact: cleanPhone, message: msgText },
+            dataType: 'json',
+            success: function(res) {
+                if (res.status === 'success') {
+                    openTargetChatRoom(deviceId, cleanPhone);
+                    loadConversations(true);
+                } else {
+                    Swal.fire({ icon: 'error', title: 'Gagal Kirim!', text: res.message || 'Gagal mengirim pesan.' });
+                }
+            },
+            error: function() {
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Terjadi kesalahan koneksi saat mengirim pesan.' });
+            },
+            complete: function() {
+                btn.prop('disabled', false).text('Kirim Pesan');
+            }
         });
     });
 

@@ -25,6 +25,7 @@ const {
     DisconnectReason,
     fetchLatestBaileysVersion,
     fetchLatestWaWebVersion,
+    downloadMediaMessage,
     isJidBroadcast,
     isJidGroup,
     jidNormalizedUser,
@@ -392,20 +393,143 @@ async function updateDeviceStatus(sessionId, status, phone = null) {
     console.log(`[DB] ${sessionId} → ${status}${phone ? ' | +' + phone : ''}`);
 }
 
-async function saveMessageToDB(sessionId, waMsgId, fromPhone, toPhone, msgType, message, direction, status) {
+async function saveMessageToDB(sessionId, waMsgId, fromPhone, toPhone, msgType, message, direction, status, mediaPath = null) {
     try {
         const devices = await dbQuery('SELECT id, user_id FROM devices WHERE session_id = ? LIMIT 1', [sessionId]);
         if (!devices.length) return;
         const device = devices[0];
 
         await dbQuery(
-            `INSERT INTO messages (user_id, device_id, wa_msg_id, from_phone, to_phone, msg_type, message, direction, status, created_at) 
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-             ON DUPLICATE KEY UPDATE status = VALUES(status)`,
-            [device.user_id, device.id, waMsgId || null, fromPhone, toPhone, msgType, message, direction, status]
+            `INSERT INTO messages (user_id, device_id, wa_msg_id, from_phone, to_phone, msg_type, message, media_path, direction, status, created_at) 
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+             ON DUPLICATE KEY UPDATE status = VALUES(status), media_path = COALESCE(media_path, VALUES(media_path))`,
+            [device.user_id, device.id, waMsgId || null, fromPhone, toPhone, msgType, message, mediaPath || null, direction, status]
         );
     } catch (e) {
         console.error('[SaveMsg Error]', e.message);
+    }
+}
+
+// Helper unwrap isi pesan WhatsApp (menghindari duplikasi logika)
+function unwrapMessageContent(msg) {
+    let m = msg?.message;
+    while (m) {
+        if (m.ephemeralMessage?.message) {
+            m = m.ephemeralMessage.message;
+        } else if (m.viewOnceMessage?.message) {
+            m = m.viewOnceMessage.message;
+        } else if (m.viewOnceMessageV2?.message) {
+            m = m.viewOnceMessageV2.message;
+        } else if (m.documentWithCaptionMessage?.message) {
+            m = m.documentWithCaptionMessage.message;
+        } else if (m.editedMessage?.message?.protocolMessage?.editedMessage) {
+            m = m.editedMessage.message.protocolMessage.editedMessage;
+        } else {
+            break;
+        }
+    }
+    return m || null;
+}
+
+// Helper ekstrak & simpan media (foto, video, audio, dokumen, stiker) ke public/uploads/waweb/YYYY-MM
+async function extractAndSaveIncomingMedia(msg, sock) {
+    const m = unwrapMessageContent(msg);
+    if (!m) return null;
+
+    let msgType = null;
+    let mediaObj = null;
+    let defaultExt = 'bin';
+    let fallbackText = '';
+    let originalName = '';
+
+    if (m.imageMessage) {
+        msgType = 'image';
+        mediaObj = m.imageMessage;
+        defaultExt = 'jpg';
+        fallbackText = '📷 Foto';
+    } else if (m.videoMessage) {
+        msgType = 'video';
+        mediaObj = m.videoMessage;
+        defaultExt = 'mp4';
+        fallbackText = '🎥 Video';
+    } else if (m.documentMessage) {
+        msgType = 'document';
+        mediaObj = m.documentMessage;
+        originalName = mediaObj.fileName || '';
+        const origExt = originalName ? path.extname(originalName).replace(/[^a-zA-Z0-9]/g, '') : '';
+        defaultExt = origExt || 'pdf';
+        fallbackText = originalName ? `📄 ${originalName}` : '📄 Dokumen';
+    } else if (m.audioMessage) {
+        msgType = 'audio';
+        mediaObj = m.audioMessage;
+        defaultExt = 'ogg';
+        fallbackText = mediaObj.ptt ? '🎤 Pesan Suara' : '🎵 Audio';
+    } else if (m.stickerMessage) {
+        msgType = 'sticker';
+        mediaObj = m.stickerMessage;
+        defaultExt = 'webp';
+        fallbackText = '🎭 Stiker';
+    } else {
+        return null;
+    }
+
+    // Batasi ukuran maksimum download (20 MB) agar aman untuk RAM server cPanel
+    const fileLength = Number(mediaObj.fileLength || 0);
+    if (fileLength > 20 * 1024 * 1024) {
+        return { msgType, mediaPath: null, fallbackText: `${fallbackText} (Ukuran file > 20MB)` };
+    }
+
+    // Tentukan ekstensi aman dari mimetype jika belum spesifik
+    const mime = (mediaObj.mimetype || '').toLowerCase();
+    const mimeExtMap = {
+        'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+        'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp',
+        'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav',
+        'application/pdf': 'pdf', 'text/plain': 'txt', 'text/csv': 'csv',
+        'application/zip': 'zip', 'application/x-rar-compressed': 'rar',
+        'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+        'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx'
+    };
+    if (!originalName && mime && mimeExtMap[mime.split(';')[0].trim()]) {
+        defaultExt = mimeExtMap[mime.split(';')[0].trim()];
+    }
+
+    try {
+        const buffer = await Promise.race([
+            downloadMediaMessage(
+                msg,
+                'buffer',
+                {},
+                { logger: baileysLogger, reuploadRequest: sock?.updateMediaMessage }
+            ),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('Media download timeout (15s)')), 15000))
+        ]);
+
+        if (!buffer || !buffer.length) {
+            return { msgType, mediaPath: null, fallbackText };
+        }
+
+        const now = new Date();
+        const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const relDir = path.posix.join('uploads', 'waweb', ym);
+        const absDir = path.resolve(__dirname, '..', 'public', relDir);
+        if (!fs.existsSync(absDir)) fs.mkdirSync(absDir, { recursive: true });
+
+        const safeBase = originalName
+            ? path.basename(originalName, path.extname(originalName)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 40)
+            : msgType;
+        const fileName = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeBase}.${defaultExt}`;
+        const absPath = path.join(absDir, fileName);
+        fs.writeFileSync(absPath, buffer);
+
+        return {
+            msgType,
+            mediaPath: path.posix.join(relDir, fileName),
+            fallbackText
+        };
+    } catch (e) {
+        console.warn('[MEDIA DOWNLOAD WARN]', e.message);
+        return { msgType, mediaPath: null, fallbackText };
     }
 }
 
@@ -2535,19 +2659,26 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
             const waMsgId = msg.key.id;
             const isFromMe = msg.key.fromMe;
 
+            // Cek apakah pesan mengandung media (foto, video, dokumen, audio, stiker)
+            const unwrappedContent = unwrapMessageContent(msg);
+            const hasMediaPayload = Boolean(
+                unwrappedContent?.imageMessage ||
+                unwrappedContent?.videoMessage ||
+                unwrappedContent?.documentMessage ||
+                unwrappedContent?.audioMessage ||
+                unwrappedContent?.stickerMessage
+            );
+
             // ── CEK STUB / PLACEHOLDER PESAN BELUM TERDEKRIPSI ───────────────
             // Baileys terkadang menerima stub sementara (CIPHERTEXT/PDO resend).
             // PENTING: JANGAN catat stub kosong ke anti-duplikasi cache!
-            // Jika dicatat sekarang, saat pesan aslinya didekripsi beberapa detik kemudian,
-            // pesan asli tersebut akan terblokir sebagai duplikat!
             const isStubPlaceholder = !!msg.messageStubType || !msg.message || Object.keys(msg.message).length === 0;
-            if (isStubPlaceholder && !incomingText) {
+            if (isStubPlaceholder && !incomingText && !hasMediaPayload) {
                 continue; // Lewati stub, tunggu stanza dekripsi pesan asli tiba
             }
 
             // ── ANTI-DUPLIKASI PESAN MASUK ───────────────────────────────────
-            // Hanya periksa deduplikasi jika pesan sudah memiliki teks nyata dan bukan pesan keluar
-            if (!isFromMe && waMsgId && incomingText) {
+            if (!isFromMe && waMsgId && (incomingText || hasMediaPayload)) {
                 if (isDuplicateIncomingMessage(waMsgId)) {
                     console.log(`[DEDUPLICATE] Mengabaikan pesan masuk duplikat (ID: ${waMsgId}) dari ${senderJid}`);
                     continue;
@@ -2561,9 +2692,6 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
             const status = isFromMe ? 'sent' : 'delivered';
 
             // ── FILTER PESAN SINKRONISASI / HISTORI LAMA ─────────────────────
-            // Jika pesan berumur > 600 detik (10 menit) (misal sinkronisasi riwayat chat saat reconnect),
-            // arsipkan ke database tapi JANGAN memicu aksi live (mute admin atau balasan otomatis).
-            // Ambang batas 600 detik mencegah pesan iklan tertunda/lag terbuang sia-sia.
             const msgTimestampSec = Number(msg.messageTimestamp || 0);
             const isOldMessage = msgTimestampSec > 0 && ((Date.now() / 1000) - msgTimestampSec > 600);
 
@@ -2574,10 +2702,19 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
                 continue;
             }
 
-            // Simpan Histori ke DB untuk pesan live
-            if (incomingText) {
-                console.log(`[MSG ${direction.toUpperCase()}] ${sessionId} : ${incomingText.substring(0, 50)}`);
-                await saveMessageToDB(sessionId, waMsgId, fromPhone, toPhone, 'text', incomingText, direction, status);
+            // Unduh & simpan media jika ada (lewati jika pesan ini dikirim oleh bot sendiri dan sudah tersimpan oleh /api/send atau broadcast)
+            let savedMediaInfo = null;
+            if (hasMediaPayload && !(isFromMe && botSentMessageIds.has(waMsgId))) {
+                savedMediaInfo = await extractAndSaveIncomingMedia(msg, sock);
+            }
+
+            // Simpan Histori ke DB untuk pesan live (teks maupun media tanpa caption)
+            if (incomingText || savedMediaInfo) {
+                const dbMsgType = savedMediaInfo?.msgType || 'text';
+                const dbMediaPath = savedMediaInfo?.mediaPath || null;
+                const dbMessageBody = incomingText || savedMediaInfo?.fallbackText || '';
+                console.log(`[MSG ${direction.toUpperCase()}] ${sessionId} (${dbMsgType}) : ${dbMessageBody.substring(0, 50)}`);
+                await saveMessageToDB(sessionId, waMsgId, fromPhone, toPhone, dbMsgType, dbMessageBody, direction, status, dbMediaPath);
             }
 
             // Jika pesan dikirim dari akun kita sendiri (isFromMe == true):
@@ -3152,12 +3289,15 @@ app.post('/api/session/logout/:sessionId', authMiddleware, async (req, res) => {
 });
 
 // ── POST /api/send ───────────────────────────────────────────────────────
-// Body: { sessionId, to, target, message }
+// Body: { sessionId, to, target, message, mediaPath, fileName, mimeType }
 app.post('/api/send', authMiddleware, async (req, res) => {
-    let { sessionId, to, target, message } = req.body;
+    let { sessionId, to, target, message, mediaPath, fileName, mimeType } = req.body;
     to = to || target;
-    if (!sessionId || !to || !message) {
-        return res.status(400).json({ status: 'error', message: 'sessionId, to (atau target), dan message wajib diisi.' });
+    message = (message !== undefined && message !== null) ? String(message).trim() : '';
+    mediaPath = mediaPath ? String(mediaPath).trim() : '';
+
+    if (!sessionId || !to || (!message && !mediaPath)) {
+        return res.status(400).json({ status: 'error', message: 'sessionId, to (atau target), dan pesan/file wajib diisi.' });
     }
 
     const s = sessions[sessionId];
@@ -3176,33 +3316,85 @@ app.post('/api/send', authMiddleware, async (req, res) => {
             targetJid = basePhone + '@g.us';
         } else {
             // FIX CEKLIS 1: Resolve JID lewat onWhatsApp() untuk handle LID system
-            // LID = Linked Identity Device — WA baru pakai ini, JID @s.whatsapp.net bisa
-            // berbeda dengan JID internal WA server. Kirim ke JID salah = ceklis 1 selamanya.
             const rawJid = basePhone + '@s.whatsapp.net';
             try {
                 const waCheck = await s.socket.onWhatsApp(rawJid);
                 if (waCheck && waCheck.length > 0 && waCheck[0].exists) {
-                    // Gunakan JID yang di-return WA server (bisa LID atau standard)
                     targetJid = waCheck[0].jid || rawJid;
                 } else {
                     return res.status(400).json({ status: 'error', message: `Nomor +${remotePhone} tidak terdaftar di WhatsApp.` });
                 }
             } catch (checkErr) {
-                // Jika onWhatsApp() gagal (network issue), fallback ke JID standard
                 console.warn(`[SEND] onWhatsApp check failed untuk +${remotePhone}, fallback ke JID standard:`, checkErr.message);
                 targetJid = rawJid;
             }
         }
 
-        const sentMsg = await s.socket.sendMessage(targetJid, { text: message });
+        let sentMsg;
+        let dbMsgType = 'text';
+        let dbMediaPath = null;
+        let dbMessageText = message;
+
+        if (mediaPath) {
+            const uploadsRoot = path.resolve(__dirname, '..', 'public', 'uploads');
+            const cleanRel = mediaPath.replace(/^\/+/, '');
+            const fullMediaPath = path.resolve(__dirname, '..', 'public', cleanRel);
+            // Path traversal guard: wajib berada di dalam public/uploads
+            if (!fullMediaPath.startsWith(uploadsRoot) || !fs.existsSync(fullMediaPath)) {
+                return res.status(400).json({ status: 'error', message: 'File lampiran tidak ditemukan di server.' });
+            }
+
+            const mediaBuffer = fs.readFileSync(fullMediaPath);
+            const ext = path.extname(fullMediaPath).toLowerCase();
+            const resolvedFileName = (fileName ? path.basename(String(fileName)) : path.basename(fullMediaPath));
+            dbMediaPath = cleanRel.replace(/\\/g, '/');
+
+            if (['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(ext)) {
+                dbMsgType = 'image';
+                const payload = { image: mediaBuffer };
+                if (message) payload.caption = message;
+                sentMsg = await s.socket.sendMessage(targetJid, payload);
+                if (!dbMessageText) dbMessageText = '📷 Foto';
+            } else if (['.mp4', '.mov', '.3gp', '.mkv'].includes(ext)) {
+                dbMsgType = 'video';
+                const payload = { video: mediaBuffer };
+                if (message) payload.caption = message;
+                sentMsg = await s.socket.sendMessage(targetJid, payload);
+                if (!dbMessageText) dbMessageText = '🎥 Video';
+            } else if (['.mp3', '.ogg', '.wav', '.m4a', '.aac'].includes(ext)) {
+                dbMsgType = 'audio';
+                sentMsg = await s.socket.sendMessage(targetJid, {
+                    audio: mediaBuffer,
+                    mimetype: mimeType || 'audio/mpeg'
+                });
+                if (!dbMessageText) dbMessageText = `🎵 ${resolvedFileName}`;
+            } else {
+                dbMsgType = 'document';
+                const payload = {
+                    document: mediaBuffer,
+                    mimetype: mimeType || 'application/octet-stream',
+                    fileName: resolvedFileName
+                };
+                if (message) payload.caption = message;
+                sentMsg = await s.socket.sendMessage(targetJid, payload);
+                if (!dbMessageText) dbMessageText = `📄 ${resolvedFileName}`;
+            }
+        } else {
+            sentMsg = await s.socket.sendMessage(targetJid, { text: message });
+        }
 
         // Log ke sinkronisasi Database `messages`
         const myPhone = s.phone;
         const waMsgId = sentMsg?.key?.id || null;
         markBotSentMessage(waMsgId);
-        await saveMessageToDB(sessionId, waMsgId, myPhone, remotePhone, 'text', message, 'out', 'sent');
+        await saveMessageToDB(sessionId, waMsgId, myPhone, remotePhone, dbMsgType, dbMessageText, 'out', 'sent', dbMediaPath);
 
-        res.json({ status: 'success', message: 'Pesan berhasil dikirim ke ' + (isGroup ? 'Group Chat' : '+' + remotePhone) });
+        res.json({
+            status: 'success',
+            message: 'Pesan berhasil dikirim ke ' + (isGroup ? 'Group Chat' : '+' + remotePhone),
+            msg_type: dbMsgType,
+            media_path: dbMediaPath
+        });
     } catch (err) {
         console.error('[SEND ERROR]', err.message);
         res.status(500).json({ status: 'error', message: 'Gagal kirim: ' + err.message });
@@ -3513,7 +3705,7 @@ async function processBroadcasts() {
 
                         const waMsgId = sentMsg?.key?.id || null;
                         markBotSentMessage(waMsgId);
-                        await saveMessageToDB(c.session_id, waMsgId, sockData.phone, toNumber, msgType, finalMsg, 'out', 'sent');
+                        await saveMessageToDB(c.session_id, waMsgId, sockData.phone, toNumber, msgType, finalMsg, 'out', 'sent', c.media_path || null);
 
                         console.log(`[BROADCAST SUCCESS] Camp #${c.id} -> +${toNumber} (Delay: ${delayMs / 1000}s, Typing: ${typingDurationMs / 1000}s)`);
 

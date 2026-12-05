@@ -44,6 +44,7 @@ class HistoryWaWeb_model {
                     sub.total_messages,
                     m.id AS last_msg_id,
                     m.message AS last_message,
+                    m.media_path AS last_media_path,
                     m.direction AS last_direction,
                     m.status AS last_status,
                     m.msg_type AS last_msg_type,
@@ -75,7 +76,7 @@ class HistoryWaWeb_model {
                 ) sub
                 JOIN messages m ON m.id = sub.latest_msg_id
                 LEFT JOIN devices d ON d.id = sub.device_id
-                ORDER BY sub.last_activity DESC
+                ORDER BY sub.last_activity DESC, sub.latest_msg_id DESC, sub.device_id ASC, sub.contact_phone ASC
                 LIMIT 150";
 
         $this->db->query($sql);
@@ -117,9 +118,9 @@ class HistoryWaWeb_model {
                   )";
 
         if ($afterId > 0) {
-            $sql .= " AND m.id > :after_id ORDER BY m.id ASC";
+            $sql .= " AND m.id > :after_id ORDER BY m.created_at ASC, m.id ASC";
         } else {
-            $sql .= " ORDER BY m.id DESC LIMIT {$limitInt}";
+            $sql .= " ORDER BY m.created_at DESC, m.id DESC LIMIT {$limitInt}";
         }
 
         $this->db->query($sql);
