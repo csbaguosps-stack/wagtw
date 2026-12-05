@@ -1,6 +1,6 @@
 # 🚀 WAGTW - WhatsApp Multi-Device Gateway & AI Marketing Platform
 
-![Version](https://img.shields.io/badge/Version-3.2.0-emerald?style=flat-square)
+![Version](https://img.shields.io/badge/Version-3.3.0-emerald?style=flat-square)
 ![PHP](https://img.shields.io/badge/PHP-7.4%20|%208.0%20|%208.1%20|%208.2-blue?style=flat-square)
 ![Node.js](https://img.shields.io/badge/Node.js-20.x%20LTS%20(Recommended)-green?style=flat-square)
 ![Baileys](https://img.shields.io/badge/Engine-Baileys%20v7%20(Pure%20WebSocket)-purple?style=flat-square)
@@ -16,9 +16,42 @@
 
 ---
 
-## 🚀 Changelog & Recent Fixes (v3.1.0 Update)
+## 🚀 Changelog & Recent Updates (v3.3.0)
 
-Detailed documentation of recent updates covering system stability, multi-device isolation architecture, and AI engine performance:
+### What's New in v3.3.0
+
+#### 1. 🤖 Auto-Mute AI on Manual Admin Replies & Per-Chat AI Toggle
+- **Automatic AI Pause on Manual Reply (History WA Web & Mobile/WA Web)**:
+  - Replying manually from the **History WA Web** dashboard (`isHumanAdmin: true` on `POST /api/send`) or directly from WhatsApp on your phone / WhatsApp Web (including media-only messages without captions) automatically pauses AI auto-replies (`muteContact`) for that specific contact.
+  - Prevents the AI bot from interrupting live human-admin conversations.
+- **Synced Auto-Reactivation & Manual Override**:
+  - AI automatically resumes after the inactivity timeout configured in **AI Template** (`device_ai_settings.ai_reactivate_duration` — supporting `5_minutes`, hourly intervals, custom `custom_Xm`/`custom_Xh`, `next_day`, or persistent `manual` mode), or immediately when the admin sends a session-closing keyword (`ai_reactivate_keyword`, e.g., `#selesai`).
+- **Live Per-Contact AI Toggle in History WA Web**:
+  - Added a real-time **AI Status & 1-Click Toggle** button in the active chat header (`AI Aktif` / `AI Mati (s/d HH:ii) • Hidupkan` / `AI Device OFF`) backed by `POST /historywaweb/toggleContactAi`, `POST /api/ai/mute`, and `POST /api/ai/unmute`.
+
+#### 2. 📎 Rich Media Messaging, Compose & Fullscreen UX in History WA Web
+- **Full Two-Way Media Support (`public/uploads/waweb/YYYY-MM/`)**:
+  - Send images, videos, audio, and document attachments directly from History WA Web, while automatically downloading and saving incoming WhatsApp media locally for reliable inline previews and lightbox zoom.
+- **New Chat Modal, Fullscreen View & Deterministic Sorting**:
+  - Added a **New Chat** compose modal to initiate conversations with any phone number, a **Fullscreen** toggle for distraction-free agent work, and deterministic `H:i:s` timestamp + row ID ordering so bursts of messages never appear out of sequence.
+
+#### 3. 🧹 Automated Orphaned Media Cleanup & Per-Device Storage Capacity
+- **Automatic Disk Cleanup**:
+  - Deleting single messages, full conversations, or connected devices automatically verifies database references (`cleanupOrphanedMediaFiles`) and removes unreferenced media files along with empty monthly directories.
+- **Per-Device Capacity Visibility**:
+  - Added real-time per-device media storage usage stats and capacity breakdowns in both **History WA Web** and the **Devices** dashboard.
+
+#### 4. 🔗 Connection Watchdog, Dynamic WA Web Version & Pairing Reliability
+- **405 & 515 Handshake Fixes**:
+  - Uses dynamic `fetchLatestWaWebVersion` negotiation to prevent WhatsApp `405 Connection Failure` errors during QR code generation and protects mid-pairing auth state during `515` stream restarts.
+- **Auto-Relogin Watchdog & Zombie Recovery**:
+  - Enhanced background watchdog with `440`/zombie session recovery, self-keepalive checks, and public cron monitoring support to keep linked devices online 24/7.
+
+---
+
+### Earlier Highlights (v3.1.0 – v3.2.0)
+
+Detailed documentation of earlier updates covering system stability, multi-device isolation architecture, and AI engine performance:
 
 ### 1. 🤖 Pure Multi-Device AI Isolation (Device-Agnostic Engine)
 - **100% Dynamic Rules & Knowledge Base per Device**:
