@@ -304,4 +304,130 @@ class HistoryWaWeb_model {
 
         return $rowCount;
     }
+
+    /**
+     * Ambil status AI terkini untuk kontak tertentu pada device tertentu
+     * Mengacu pada pengaturan device_ai_settings (/public/aitemplate) & tabel ai_muted_contacts
+     */
+    public function getContactAiStatus($deviceId, $contactPhone)
+    {
+        $deviceId = intval($deviceId);
+        $rawPhone = trim((string)$contactPhone);
+        $cleanPhone = preg_replace('/[^0-9]/', '', $rawPhone);
+
+        $defaultStatus = [
+            'ai_enabled'          => false,
+            'is_muted'            => false,
+            'ai_active'           => false,
+            'muted_until'         => null,
+            'muted_until_display' => null,
+            'reason'              => null,
+            'reactivate_duration' => 'next_day',
+            'reactivate_label'    => 'Besok Pukul 00:00'
+        ];
+
+        if ($deviceId <= 0 || empty($rawPhone)) {
+            return $defaultStatus;
+        }
+
+        $this->db->query("SELECT ai_enabled, ai_reactivate_duration FROM device_ai_settings WHERE device_id = :device_id LIMIT 1");
+        $this->db->bind('device_id', $deviceId);
+        $setting = $this->db->single();
+
+        $aiEnabled = !empty($setting) && !empty($setting['ai_enabled']) && intval($setting['ai_enabled']) === 1;
+        $duration  = !empty($setting['ai_reactivate_duration']) ? $setting['ai_reactivate_duration'] : 'next_day';
+
+        $status = $defaultStatus;
+        $status['ai_enabled']          = $aiEnabled;
+        $status['reactivate_duration'] = $duration;
+        $status['reactivate_label']    = $this->formatDurationLabel($duration);
+
+        $this->db->query("SELECT id, phone, muted_date, muted_until, reason,
+                                 CASE WHEN muted_until IS NOT NULL AND muted_until <= NOW() THEN 1 ELSE 0 END AS is_expired,
+                                 DATE(muted_date) AS muted_date_only,
+                                 CURDATE() AS db_today,
+                                 DATE(muted_until) AS muted_until_date
+                          FROM ai_muted_contacts
+                          WHERE device_id = :device_id
+                            AND (phone = :raw_phone OR phone = :clean_phone)
+                          ORDER BY id DESC LIMIT 1");
+        $this->db->bind('device_id', $deviceId);
+        $this->db->bind('raw_phone', $rawPhone);
+        $this->db->bind('clean_phone', $cleanPhone ?: $rawPhone);
+        $muteRow = $this->db->single();
+
+        $isMuted = false;
+        if (!empty($muteRow)) {
+            if (!empty($muteRow['muted_until'])) {
+                if (intval($muteRow['is_expired']) === 1) {
+                    // Masa mute sudah lewat -> bersihkan otomatis
+                    $this->db->query("DELETE FROM ai_muted_contacts WHERE id = :id");
+                    $this->db->bind('id', intval($muteRow['id']));
+                    $this->db->execute();
+                } else {
+                    $isMuted = true;
+                    $status['muted_until'] = $muteRow['muted_until'];
+                    $ts = strtotime($muteRow['muted_until']);
+                    $sameDay = (!empty($muteRow['muted_until_date']) && $muteRow['muted_until_date'] === $muteRow['db_today']);
+                    $status['muted_until_display'] = $ts ? date($sameDay ? 'H:i' : 'd/m H:i', $ts) : $muteRow['muted_until'];
+                    $status['reason'] = $muteRow['reason'] ?? 'admin_talking';
+                }
+            } elseif (($muteRow['reason'] ?? '') === 'manual' || $duration === 'manual') {
+                $isMuted = true;
+                $status['muted_until_display'] = 'Manual';
+                $status['reason'] = 'manual';
+            } elseif (!empty($muteRow['muted_date_only']) && $muteRow['muted_date_only'] === $muteRow['db_today']) {
+                $isMuted = true;
+                $status['muted_until_display'] = 'Besok 00:00';
+                $status['reason'] = $muteRow['reason'] ?? 'admin_talking';
+            } else {
+                // Mute harian kemarin sudah kadaluarsa
+                $this->db->query("DELETE FROM ai_muted_contacts WHERE id = :id");
+                $this->db->bind('id', intval($muteRow['id']));
+                $this->db->execute();
+            }
+        }
+
+        $status['is_muted']  = $isMuted;
+        $status['ai_active'] = ($aiEnabled && !$isMuted);
+
+        return $status;
+    }
+
+    /**
+     * Format label durasi reaktivasi AI agar mudah dipahami admin
+     */
+    private function formatDurationLabel($duration)
+    {
+        $map = [
+            '1_minute'   => '1 Menit',
+            '5_minutes'  => '5 Menit',
+            '15_minutes' => '15 Menit',
+            '30_minutes' => '30 Menit',
+            '1_hour'     => '1 Jam',
+            '2_hours'    => '2 Jam',
+            '3_hours'    => '3 Jam',
+            '6_hours'    => '6 Jam',
+            '12_hours'   => '12 Jam',
+            '24_hours'   => '24 Jam',
+            'next_day'   => 'Besok Pukul 00:00',
+            'manual'     => 'Manual Saja',
+        ];
+        if (isset($map[$duration])) {
+            return $map[$duration];
+        }
+        if (strpos($duration, 'custom_') === 0) {
+            $raw = trim(substr($duration, 7));
+            if (substr($raw, -1) === 'm') {
+                return intval($raw) . ' Menit';
+            }
+            if (substr($raw, -1) === 'h') {
+                return intval($raw) . ' Jam';
+            }
+            if (intval($raw) > 0) {
+                return intval($raw) . ' Menit';
+            }
+        }
+        return 'Besok Pukul 00:00';
+    }
 }

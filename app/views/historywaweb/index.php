@@ -204,6 +204,12 @@ $pageTitle = $data['title'] ?? 'History WA Web';
 
                 <!-- Chat Action Buttons -->
                 <div class="flex items-center gap-1">
+                    <!-- Status & Toggle Bot AI per Kontak -->
+                    <button type="button" id="btn-toggle-contact-ai" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition shadow-2xs mr-1 whitespace-nowrap" title="Status Bot AI untuk kontak ini">
+                        <span id="ai-status-dot" class="w-2 h-2 rounded-full shrink-0"></span>
+                        <span id="ai-status-label" class="flex items-center gap-1">AI</span>
+                    </button>
+
                     <!-- Open in WhatsApp Web / App -->
                     <a id="link-direct-wa" href="#" target="_blank" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-white rounded-xl transition shadow-2xs" title="Buka langsung di WhatsApp">
                         <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0012.04 2zm0 18.06c-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.12 8.12 0 01-1.25-4.29c0-4.5 3.66-8.16 8.16-8.16 2.18 0 4.23.85 5.77 2.39a8.11 8.11 0 012.4 5.77c-.01 4.5-3.67 8.15-8.17 8.15z"/></svg>
@@ -361,6 +367,9 @@ $pageTitle = $data['title'] ?? 'History WA Web';
     let isFetchingMessages = false;
     let isFetchingConversations = false;
     let isSending = false;
+    let isTogglingAi = false;
+    let currentContactAiStatus = null;
+    let lastAiStatusSignature = '';
     let pollIntervalId = null;
     let lastConversationsJson = '';
     let selectedMediaFile = null;
@@ -605,6 +614,11 @@ $pageTitle = $data['title'] ?? 'History WA Web';
         activeItem.addClass('bg-[#f0f2f5] border-l-4 border-emerald-500');
         activeItem.find('.bg-emerald-500').remove();
 
+        // Reset sementara indikator AI sambil memuat status terbaru kontak
+        currentContactAiStatus = null;
+        lastAiStatusSignature = '';
+        $('#btn-toggle-contact-ai').addClass('hidden').removeClass('flex');
+
         // Muat pesan dari database
         loadMessages(deviceId, contactPhone, false);
     }
@@ -646,6 +660,9 @@ $pageTitle = $data['title'] ?? 'History WA Web';
             dataType: 'json',
             success: function(res) {
                 if (res.status === 'success') {
+                    if (res.ai_status) {
+                        renderContactAiStatus(res.ai_status);
+                    }
                     const messages = res.messages || [];
 
                     if (!isPolling) {
@@ -980,6 +997,9 @@ $pageTitle = $data['title'] ?? 'History WA Web';
             dataType: 'json',
             success: function(res) {
                 if (res.status === 'success') {
+                    if (res.ai_status) {
+                        renderContactAiStatus(res.ai_status);
+                    }
                     // Segarkan langsung pesan dan daftar percakapan
                     loadMessages(deviceId, contact, true);
                     loadConversations(true);
@@ -1477,6 +1497,115 @@ $pageTitle = $data['title'] ?? 'History WA Web';
 
         return escaped;
     }
+
+    // ─── STATUS & TOGGLE BOT AI PER KONTAK ──────────────────────────────────
+    function renderContactAiStatus(aiStatus) {
+        const btn = $('#btn-toggle-contact-ai');
+        if (!aiStatus || !activeConversation) {
+            btn.addClass('hidden').removeClass('flex');
+            return;
+        }
+
+        currentContactAiStatus = aiStatus;
+        const sig = JSON.stringify({
+            e: !!aiStatus.ai_enabled,
+            m: !!aiStatus.is_muted,
+            u: aiStatus.muted_until_display || '',
+            d: aiStatus.reactivate_label || ''
+        });
+        if (sig === lastAiStatusSignature) {
+            return;
+        }
+        lastAiStatusSignature = sig;
+
+        const dot = $('#ai-status-dot');
+        const label = $('#ai-status-label');
+
+        btn.removeClass('hidden bg-gray-100 bg-emerald-50 bg-amber-50 hover:bg-emerald-100 hover:bg-emerald-50 text-gray-500 text-emerald-700 text-amber-800 hover:text-emerald-700 border-gray-200 border-emerald-200 border-amber-300 hover:border-emerald-300 cursor-default').addClass('flex');
+        dot.removeClass('bg-gray-400 bg-emerald-500 bg-amber-500 animate-pulse');
+
+        if (!aiStatus.ai_enabled) {
+            btn.addClass('bg-gray-100 text-gray-500 border-gray-200 cursor-default');
+            btn.attr('title', 'Bot AI pada device ini dalam keadaan OFF di halaman AI Template (/public/aitemplate).');
+            dot.addClass('bg-gray-400');
+            label.html('<span>AI Device OFF</span>');
+            return;
+        }
+
+        if (aiStatus.is_muted) {
+            const untilText = aiStatus.muted_until_display
+                ? (aiStatus.muted_until_display === 'Manual' ? 'Manual' : 's/d ' + escapeHtml(aiStatus.muted_until_display))
+                : escapeHtml(aiStatus.reactivate_label || 'Sesuai Template');
+            btn.addClass('bg-amber-50 hover:bg-emerald-50 text-amber-800 hover:text-emerald-700 border-amber-300 hover:border-emerald-300');
+            btn.attr('title', `Mode Admin: Bot AI mati sementara (${untilText}, aturan AI Template: ${aiStatus.reactivate_label}). Klik untuk aktifkan kembali sekarang.`);
+            dot.addClass('bg-amber-500');
+            label.html(`<span>AI Mati</span><span class="hidden sm:inline font-semibold text-amber-700">(${untilText})</span><span class="ml-0.5 px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px]">Hidupkan</span>`);
+        } else {
+            btn.addClass('bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200');
+            btn.attr('title', `Bot AI aktif membalas otomatis kontak ini. Klik untuk matikan sementara (durasi auto-aktif kembali: ${aiStatus.reactivate_label}).`);
+            dot.addClass('bg-emerald-500 animate-pulse');
+            label.html(`<span>AI Aktif</span><span class="hidden lg:inline text-[10px] font-normal text-emerald-600">• Matikan</span>`);
+        }
+    }
+
+    $('#btn-toggle-contact-ai').on('click', function() {
+        if (isTogglingAi || !activeConversation || !currentContactAiStatus) return;
+
+        if (!currentContactAiStatus.ai_enabled) {
+            Swal.fire({
+                icon: 'info',
+                title: 'AI Device Sedang Nonaktif',
+                text: 'Fitur AI Auto-Reply untuk device ini belum diaktifkan. Silakan aktifkan terlebih dahulu di menu AI Template (/public/aitemplate).'
+            });
+            return;
+        }
+
+        const targetAction = currentContactAiStatus.is_muted ? 'on' : 'off';
+        const btn = $(this);
+        isTogglingAi = true;
+        btn.prop('disabled', true).addClass('opacity-70');
+
+        $.ajax({
+            url: BASEURL + '/historywaweb/toggleContactAi',
+            type: 'POST',
+            data: {
+                device_id: activeConversation.device_id,
+                contact: activeConversation.contact_phone,
+                action: targetAction
+            },
+            dataType: 'json',
+            success: function(res) {
+                if (res.status === 'success') {
+                    lastAiStatusSignature = '';
+                    if (res.ai_status) {
+                        renderContactAiStatus(res.ai_status);
+                    }
+                    Swal.fire({
+                        toast: true,
+                        position: 'top-end',
+                        icon: 'success',
+                        title: res.message,
+                        showConfirmButton: false,
+                        timer: 2600,
+                        timerProgressBar: true
+                    });
+                    if (res.auto_replied) {
+                        loadMessages(activeConversation.device_id, activeConversation.contact_phone, true);
+                        loadConversations(true);
+                    }
+                } else {
+                    Swal.fire({ icon: 'error', title: 'Gagal Mengubah Status AI', text: res.message || 'Terjadi kesalahan.' });
+                }
+            },
+            error: function() {
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Gagal terhubung ke server untuk mengubah status AI.' });
+            },
+            complete: function() {
+                isTogglingAi = false;
+                btn.prop('disabled', false).removeClass('opacity-70');
+            }
+        });
+    });
 
     // Jalankan inisialisasi
     initWaWeb();

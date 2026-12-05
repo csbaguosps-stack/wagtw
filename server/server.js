@@ -1412,8 +1412,9 @@ async function isContactMuted(deviceId, phone, rawJid = null) {
  * Mute nomor kontak berdasarkan konfigurasi durasi device
  */
 async function muteContact(deviceId, phone, reason = 'chat_admin') {
-    if (!deviceId || !phone) return;
+    if (!deviceId || !phone) return null;
     try {
+        const cleanPhone = normalizePhoneFromJid(phone) || String(phone).trim();
         const aiSets = await dbQuery(
             'SELECT ai_reactivate_duration FROM device_ai_settings WHERE device_id = ? LIMIT 1',
             [deviceId]
@@ -1421,17 +1422,78 @@ async function muteContact(deviceId, phone, reason = 'chat_admin') {
         const durationSetting = aiSets.length && aiSets[0].ai_reactivate_duration ? aiSets[0].ai_reactivate_duration : 'next_day';
         const mutedUntilDate = calculateMutedUntil(durationSetting, reason);
         const mutedUntilSql = formatDateToSql(mutedUntilDate);
+        const effectiveReason = (durationSetting === 'manual' && (reason === 'chat_admin' || reason === 'admin_talking'))
+            ? 'manual'
+            : reason;
 
         await dbQuery(
             `INSERT INTO ai_muted_contacts (device_id, phone, muted_date, muted_until, reason, created_at, updated_at)
              VALUES (?, ?, CURRENT_DATE(), ?, ?, NOW(), NOW())
-             ON DUPLICATE KEY UPDATE muted_until = VALUES(muted_until), reason = VALUES(reason), updated_at = NOW()`,
-            [deviceId, phone, mutedUntilSql, reason]
+             ON DUPLICATE KEY UPDATE muted_date = VALUES(muted_date), muted_until = VALUES(muted_until), reason = VALUES(reason), updated_at = NOW()`,
+            [deviceId, cleanPhone, mutedUntilSql, effectiveReason]
         );
-        console.log(`[AI MUTE] Kontak/Grup ${phone} di-mute (Device ${deviceId}, Reason: ${reason}, Until: ${mutedUntilSql || 'Manual/Next Day'})`);
+        console.log(`[AI MUTE] Kontak/Grup ${cleanPhone} di-mute (Device ${deviceId}, Reason: ${effectiveReason}, Until: ${mutedUntilSql || (durationSetting === 'manual' ? 'Manual' : 'Next Day')})`);
+        return { phone: cleanPhone, mutedUntilSql, reason: effectiveReason, durationSetting };
     } catch (e) {
         console.error('[AI MUTE] Error muting contact:', e.message);
+        return null;
     }
+}
+
+/**
+ * Tangani aksi pesan manual dari Human Admin (baik dari HP/WA Web asli maupun balas manual di History WA Web).
+ * Jika admin mengetik kata kunci akhiri percakapan -> aktifkan AI kembali.
+ * Jika admin membalas biasa (teks atau media) -> otomatis matikan (mute) AI sementara sesuai durasi di AI Template.
+ */
+async function handleHumanAdminMessageAction(devId, remotePhone, sessionId, senderJid, myPhone, incomingText = '', sock = null) {
+    if (!devId || !remotePhone) return { action: 'skipped' };
+
+    const devAiSets = await dbQuery(
+        'SELECT ai_enabled, ai_reactivate_keyword, ai_reactivate_notify, ai_reactivate_message FROM device_ai_settings WHERE device_id = ? LIMIT 1',
+        [devId]
+    );
+
+    const isAiActiveOnDev = devAiSets.length && (devAiSets[0].ai_enabled == 1 || devAiSets[0].ai_enabled === true || devAiSets[0].ai_enabled === '1');
+    if (!isAiActiveOnDev) {
+        return { action: 'ai_disabled' };
+    }
+
+    const reactivateKeywordSetting = (devAiSets.length && devAiSets[0].ai_reactivate_keyword)
+        ? devAiSets[0].ai_reactivate_keyword
+        : 'akhiri percakapan, akhiri, selesai, #selesai, tutup sesi, end chat';
+
+    const trimmedText = (incomingText && typeof incomingText === 'string') ? incomingText.trim() : '';
+    const isEndConversation = trimmedText ? isEndConversationKeyword(trimmedText, reactivateKeywordSetting) : false;
+
+    if (isEndConversation) {
+        console.log(`[ADMIN END CONVERSATION] Admin mengetik '${trimmedText}'. Mengaktifkan kembali Bot AI untuk ${remotePhone}.`);
+        await unmuteContact(devId, remotePhone, senderJid);
+
+        const shouldNotify = devAiSets.length ? (parseInt(devAiSets[0].ai_reactivate_notify) === 1) : true;
+        const notifyText = (devAiSets.length && devAiSets[0].ai_reactivate_message && devAiSets[0].ai_reactivate_message.trim())
+            ? devAiSets[0].ai_reactivate_message.trim()
+            : 'Sesi percakapan dengan Admin telah selesai. Bot AI kami kini aktif kembali untuk melayani Anda. Silakan tanyakan apa saja yang Anda butuhkan! 🤖';
+
+        if (shouldNotify && notifyText && sock && senderJid) {
+            try {
+                const sentMsg = await sock.sendMessage(senderJid, { text: notifyText });
+                const notifyWaId = sentMsg?.key?.id || null;
+                markBotSentMessage(notifyWaId);
+                await saveMessageToDB(sessionId, notifyWaId, myPhone, remotePhone, 'text', notifyText, 'out', 'sent');
+            } catch (notifyErr) {
+                console.warn('[ADMIN END CONVERSATION] Gagal mengirim pesan notifikasi:', notifyErr.message);
+            }
+        }
+
+        triggerAutoReplyForUnmutedContact(devId, remotePhone, sessionId, 'admin_ended_chat').catch(err => {
+            console.error('[ADMIN END CONVERSATION AUTO-FOLLOWUP ERR]', err.message);
+        });
+        return { action: 'unmuted' };
+    }
+
+    console.log(`[ADMIN CHAT DETECTED] Human admin membalas langsung ke ${remotePhone} (${senderJid || remotePhone}). Menonaktifkan sementara Bot AI.`);
+    const muteRes = await muteContact(devId, remotePhone, 'admin_talking');
+    return { action: 'muted', mute: muteRes };
 }
 
 /**
@@ -2721,8 +2783,10 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
             if (isFromMe) {
                 // Deteksi jika pesan ini diketik langsung oleh HUMAN ADMIN di HP atau WhatsApp Web
                 if (!botSentMessageIds.has(waMsgId)) {
-                    // 1. Abaikan jika teks kosong (misal protocol message update timer pesan sementara 7 hari, read receipt, stubs)
-                    if (!incomingText || typeof incomingText !== 'string' || !incomingText.trim()) {
+                    const hasText = Boolean(incomingText && typeof incomingText === 'string' && incomingText.trim());
+
+                    // 1. Abaikan jika kosong total & bukan pesan media (misal protocol message update timer 7 hari, read receipt, stubs)
+                    if (!hasText && !hasMediaPayload) {
                         continue;
                     }
 
@@ -2732,17 +2796,18 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
                         continue;
                     }
 
-                    // 3. Abaikan jika pesan ini adalah "Salam otomatis" atau Pesan Sambutan WhatsApp Business
-                    const lowerText = incomingText.toLowerCase().trim();
-                    if (lowerText.includes('salam otomatis') || lowerText.includes('pesan otomatis') || lowerText.includes('pesan di luar jam kerja')) {
-                        console.log(`[ADMIN MESSAGE IGNORED] Pesan salam otomatis WhatsApp Business terdeteksi. Jangan mute Bot AI.`);
-                        continue;
-                    }
-
-                    // 4. Periksa apakah pesan ini adalah pesan promosi / CTA Iklan
-                    if (isMetaAdMessage(msg) || isAdLeadContent(incomingText)) {
-                        console.log(`[ADMIN MESSAGE IGNORED] Pesan promosi / CTA Iklan terdeteksi. Jangan mute Bot AI.`);
-                        continue;
+                    // 3. & 4. Filter pesan sambutan otomatis WhatsApp Business / promosi iklan bila pesan berupa teks
+                    let lowerText = '';
+                    if (hasText) {
+                        lowerText = incomingText.toLowerCase().trim();
+                        if (lowerText.includes('salam otomatis') || lowerText.includes('pesan otomatis') || lowerText.includes('pesan di luar jam kerja')) {
+                            console.log(`[ADMIN MESSAGE IGNORED] Pesan salam otomatis WhatsApp Business terdeteksi. Jangan mute Bot AI.`);
+                            continue;
+                        }
+                        if (isAdLeadContent(incomingText)) {
+                            console.log(`[ADMIN MESSAGE IGNORED] Pesan promosi / CTA Iklan terdeteksi. Jangan mute Bot AI.`);
+                            continue;
+                        }
                     }
 
                     let devId = sessions[sessionId]?.deviceId;
@@ -2751,64 +2816,16 @@ async function createSession(sessionId, isRetry = false, forceNewAuth = false) {
                         if (devRows.length && devRows[0].id) {
                             devId = devRows[0].id;
                             if (sessions[sessionId]) sessions[sessionId].deviceId = devId;
-                            if (devRows[0].welcome_message && lowerText === devRows[0].welcome_message.toLowerCase().trim()) {
+                            if (hasText && devRows[0].welcome_message && lowerText === devRows[0].welcome_message.toLowerCase().trim()) {
                                 continue;
                             }
-                            if (devRows[0].away_message && lowerText === devRows[0].away_message.toLowerCase().trim()) {
+                            if (hasText && devRows[0].away_message && lowerText === devRows[0].away_message.toLowerCase().trim()) {
                                 continue;
                             }
                         }
                     }
                     if (devId && remotePhone) {
-                        // Ambil konfigurasi kata kunci penutupan sesi dari device_ai_settings
-                        const devAiSets = await dbQuery(
-                            'SELECT ai_enabled, ai_reactivate_keyword, ai_reactivate_notify, ai_reactivate_message FROM device_ai_settings WHERE device_id = ? LIMIT 1',
-                            [devId]
-                        );
-
-                        const isAiActiveOnDev = devAiSets.length && (devAiSets[0].ai_enabled == 1 || devAiSets[0].ai_enabled === true || devAiSets[0].ai_enabled === '1');
-
-                        // Logika reaktivasi AI / mute admin HANYA berlaku jika AI pada device ini AKTIF
-                        if (isAiActiveOnDev) {
-                            const reactivateKeywordSetting = (devAiSets.length && devAiSets[0].ai_reactivate_keyword)
-                                ? devAiSets[0].ai_reactivate_keyword
-                                : 'akhiri percakapan, akhiri, selesai, #selesai, tutup sesi, end chat';
-
-                            // ── CEK APAKAH ADMIN MENGETIK SALAH SATU KATA KUNCI "AKHIRI PERCAKAPAN" ──
-                            const isEndConversation = isEndConversationKeyword(incomingText, reactivateKeywordSetting);
-
-                            if (isEndConversation) {
-                                console.log(`[ADMIN END CONVERSATION] Admin mengetik '${incomingText}'. Mengaktifkan kembali Bot AI untuk ${remotePhone}.`);
-                                await unmuteContact(devId, remotePhone, senderJid);
-
-                                // Kirim pesan konfirmasi ke kontak jika notifikasi diaktifkan
-                                const shouldNotify = devAiSets.length ? (parseInt(devAiSets[0].ai_reactivate_notify) === 1) : true;
-                                const notifyText = (devAiSets.length && devAiSets[0].ai_reactivate_message && devAiSets[0].ai_reactivate_message.trim())
-                                    ? devAiSets[0].ai_reactivate_message.trim()
-                                    : 'Sesi percakapan dengan Admin telah selesai. Bot AI kami kini aktif kembali untuk melayani Anda. Silakan tanyakan apa saja yang Anda butuhkan! 🤖';
-
-                                if (shouldNotify && notifyText) {
-                                    try {
-                                        const sentMsg = await sock.sendMessage(senderJid, { text: notifyText });
-                                        const notifyWaId = sentMsg?.key?.id || null;
-                                        markBotSentMessage(notifyWaId);
-                                        await saveMessageToDB(sessionId, notifyWaId, myPhone, remotePhone, 'text', notifyText, 'out', 'sent');
-                                    } catch (notifyErr) {
-                                        console.warn('[ADMIN END CONVERSATION] Gagal mengirim pesan notifikasi:', notifyErr.message);
-                                    }
-                                }
-
-                                // Auto-followup: jika ada pesan pelanggan yang belum sempat dibalas sebelum sesi diakhiri,
-                                // AI akan otomatis memproses dan membalasnya sekarang
-                                triggerAutoReplyForUnmutedContact(devId, remotePhone, sessionId, 'admin_ended_chat').catch(err => {
-                                    console.error('[ADMIN END CONVERSATION AUTO-FOLLOWUP ERR]', err.message);
-                                });
-                            } else {
-                                // Admin sedang chat manual biasa, maka mute kontak / perpanjang masa mute ("setelah tidak ada respon")
-                                console.log(`[ADMIN CHAT DETECTED] Human admin sedang berbicara langsung dengan ${remotePhone} (${senderJid}). Me-mute/memperpanjang mute Bot AI.`);
-                                await muteContact(devId, remotePhone, 'admin_talking');
-                            }
-                        }
+                        await handleHumanAdminMessageAction(devId, remotePhone, sessionId, senderJid, myPhone, hasText ? incomingText : '', sock);
                     }
                 }
             }
@@ -3291,10 +3308,11 @@ app.post('/api/session/logout/:sessionId', authMiddleware, async (req, res) => {
 // ── POST /api/send ───────────────────────────────────────────────────────
 // Body: { sessionId, to, target, message, mediaPath, fileName, mimeType }
 app.post('/api/send', authMiddleware, async (req, res) => {
-    let { sessionId, to, target, message, mediaPath, fileName, mimeType } = req.body;
+    let { sessionId, to, target, message, mediaPath, fileName, mimeType, isHumanAdmin } = req.body;
     to = to || target;
     message = (message !== undefined && message !== null) ? String(message).trim() : '';
     mediaPath = mediaPath ? String(mediaPath).trim() : '';
+    const humanAdminReply = isHumanAdmin === true || isHumanAdmin === 'true' || isHumanAdmin === 1 || isHumanAdmin === '1';
 
     if (!sessionId || !to || (!message && !mediaPath)) {
         return res.status(400).json({ status: 'error', message: 'sessionId, to (atau target), dan pesan/file wajib diisi.' });
@@ -3389,15 +3407,64 @@ app.post('/api/send', authMiddleware, async (req, res) => {
         markBotSentMessage(waMsgId);
         await saveMessageToDB(sessionId, waMsgId, myPhone, remotePhone, dbMsgType, dbMessageText, 'out', 'sent', dbMediaPath);
 
+        if (!isGroup && targetJid && targetJid.endsWith('@lid')) {
+            const lidRaw = getRawPhoneFromJid(targetJid);
+            if (lidRaw && remotePhone) {
+                lidToPhoneMap.set(lidRaw, remotePhone);
+                phoneToLidMap.set(remotePhone, lidRaw);
+            }
+        }
+
+        // Jika balasan manual diketik admin melalui Web UI (History WA Web), matikan sementara Bot AI (atau aktifkan jika ketik kata kunci selesai)
+        let adminAiResult = null;
+        if (humanAdminReply) {
+            let devId = s.deviceId;
+            if (!devId) {
+                const devRows = await dbQuery('SELECT id FROM devices WHERE session_id = ? LIMIT 1', [sessionId]);
+                if (devRows.length && devRows[0].id) {
+                    devId = devRows[0].id;
+                    if (sessions[sessionId]) sessions[sessionId].deviceId = devId;
+                }
+            }
+            if (devId && remotePhone) {
+                adminAiResult = await handleHumanAdminMessageAction(devId, remotePhone, sessionId, targetJid, myPhone, message, s.socket);
+            }
+        }
+
         res.json({
             status: 'success',
             message: 'Pesan berhasil dikirim ke ' + (isGroup ? 'Group Chat' : '+' + remotePhone),
             msg_type: dbMsgType,
-            media_path: dbMediaPath
+            media_path: dbMediaPath,
+            ai_action: adminAiResult ? adminAiResult.action : null
         });
     } catch (err) {
         console.error('[SEND ERROR]', err.message);
         res.status(500).json({ status: 'error', message: 'Gagal kirim: ' + err.message });
+    }
+});
+
+// ── POST /api/ai/mute ──────────────────────────────────────────────────────────
+// Endpoint dipanggil dari Web UI (History WA Web) saat admin mematikan AI secara manual untuk 1 kontak.
+app.post('/api/ai/mute', authMiddleware, async (req, res) => {
+    try {
+        const { deviceId, phone, reason } = req.body;
+        if (!deviceId || !phone) {
+            return res.status(400).json({ status: 'error', message: 'deviceId dan phone diperlukan.' });
+        }
+
+        const cleanPhone = normalizePhoneFromJid(phone) || String(phone).trim();
+        console.log(`[API AI MUTE] Permintaan matikan sementara AI untuk kontak ${cleanPhone} pada Device ID ${deviceId}`);
+
+        const muteRes = await muteContact(deviceId, cleanPhone, reason || 'admin_talking');
+        res.json({
+            status: 'success',
+            message: `Bot AI berhasil dimatikan sementara untuk kontak ${cleanPhone}`,
+            mute: muteRes
+        });
+    } catch (err) {
+        console.error('[API AI MUTE ERR]', err.message);
+        res.status(500).json({ status: 'error', message: err.message });
     }
 });
 

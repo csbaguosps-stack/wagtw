@@ -205,17 +205,20 @@ class Historywaweb extends Controller {
             ];
         }
 
+        $aiStatus = ($deviceId > 0) ? $model->getContactAiStatus($deviceId, $contact) : null;
+
         echo json_encode([
-            'status'   => 'success',
-            'contact'  => $contact,
+            'status'          => 'success',
+            'contact'         => $contact,
             'contact_display' => $this->formatPhoneNumber($contact),
-            'device'   => [
-                'id'        => $device['id'] ?? $deviceId,
-                'name'      => $device['name'] ?? 'Device #' . $deviceId,
-                'phone'     => $device['phone'] ?? '',
-                'status'    => $device['status'] ?? 'disconnected'
+            'device'          => [
+                'id'     => $device['id'] ?? $deviceId,
+                'name'   => $device['name'] ?? 'Device #' . $deviceId,
+                'phone'  => $device['phone'] ?? '',
+                'status' => $device['status'] ?? 'disconnected'
             ],
-            'messages' => $formatted
+            'ai_status'       => $aiStatus,
+            'messages'        => $formatted
         ]);
     }
 
@@ -238,17 +241,7 @@ class Historywaweb extends Controller {
             return;
         }
 
-        // Normalisasi nomor Indonesia (08xx / 8xx -> 628xx) jika bukan ID grup
-        $cleanTo = $contact;
-        if (strpos($contact, '-') === false) {
-            $digits = preg_replace('/[^0-9]/', '', $contact);
-            if (substr($digits, 0, 1) === '0') {
-                $digits = '62' . substr($digits, 1);
-            } elseif (substr($digits, 0, 1) === '8' && strlen($digits) >= 9) {
-                $digits = '62' . $digits;
-            }
-            $cleanTo = $digits;
-        }
+        $cleanTo = $this->normalizeContactPhone($contact);
 
         if (empty($cleanTo) || strlen(preg_replace('/[^0-9]/', '', $cleanTo)) < 8) {
             echo json_encode(['status' => 'error', 'message' => 'Nomor WhatsApp tujuan tidak valid!']);
@@ -311,10 +304,12 @@ class Historywaweb extends Controller {
         }
 
         // Panggil Node.js engine Baileys untuk mengirim pesan (teks + media jika ada)
+        // isHumanAdmin: true memastikan balasan manual dari Web UI langsung menonaktifkan sementara Bot AI
         $payload = [
-            'sessionId' => $device['session_id'],
-            'to'        => $cleanTo,
-            'message'   => $message,
+            'sessionId'    => $device['session_id'],
+            'to'           => $cleanTo,
+            'message'      => $message,
+            'isHumanAdmin' => true,
         ];
         if ($mediaPath) {
             $payload['mediaPath'] = $mediaPath;
@@ -330,12 +325,14 @@ class Historywaweb extends Controller {
         }
 
         if (isset($nodeResult['status']) && $nodeResult['status'] === 'success') {
+            $aiStatus = $this->model('HistoryWaWeb_model')->getContactAiStatus($deviceId, $cleanTo);
             echo json_encode([
                 'status'     => 'success',
                 'message'    => 'Pesan berhasil terkirim!',
                 'contact'    => $cleanTo,
                 'media_path' => $mediaPath,
                 'media_url'  => $mediaPath ? (BASEURL . '/' . $mediaPath) : null,
+                'ai_status'  => $aiStatus,
                 'data'       => $nodeResult
             ]);
         } else {
@@ -411,6 +408,80 @@ class Historywaweb extends Controller {
         } else {
             echo json_encode(['status' => 'error', 'message' => 'Gagal menghapus pesan.']);
         }
+    }
+
+    /**
+     * AJAX: Hidupkan atau matikan Bot AI secara manual untuk kontak tertentu dari chat History WA Web
+     */
+    public function toggleContactAi()
+    {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') return;
+
+        $deviceId = intval($_POST['device_id'] ?? 0);
+        $contact  = trim($_POST['contact'] ?? '');
+        $action   = strtolower(trim($_POST['action'] ?? ''));
+
+        if (!$deviceId || empty($contact) || !in_array($action, ['on', 'off'], true)) {
+            echo json_encode(['status' => 'error', 'message' => 'Parameter device_id, contact, dan action (on/off) wajib diisi!']);
+            return;
+        }
+
+        $userId = $this->getVisibleUserIdsString();
+        $model  = $this->model('HistoryWaWeb_model');
+        $device = $model->getDeviceById($deviceId, $userId);
+        if (!$device) {
+            echo json_encode(['status' => 'error', 'message' => 'Device WhatsApp tidak ditemukan atau akses ditolak!']);
+            return;
+        }
+
+        $cleanPhone = $this->normalizeContactPhone($contact);
+        $nodePhone  = preg_replace('/[^0-9]/', '', $cleanPhone) ?: $cleanPhone;
+        $endpoint   = ($action === 'on') ? '/api/ai/unmute' : '/api/ai/mute';
+
+        $nodeResult = $this->callNode('POST', $endpoint, [
+            'deviceId' => $deviceId,
+            'phone'    => $nodePhone,
+            'reason'   => 'admin_talking'
+        ]);
+
+        if ($nodeResult === null) {
+            echo json_encode(['status' => 'error', 'message' => 'WhatsApp Gateway Engine offline atau tidak merespon.']);
+            return;
+        }
+
+        if (($nodeResult['status'] ?? '') !== 'success') {
+            echo json_encode(['status' => 'error', 'message' => $nodeResult['message'] ?? 'Gagal mengubah status AI kontak.']);
+            return;
+        }
+
+        $aiStatus = $model->getContactAiStatus($deviceId, $cleanPhone);
+        echo json_encode([
+            'status'       => 'success',
+            'message'      => $action === 'on'
+                ? 'Bot AI berhasil diaktifkan kembali untuk kontak ini.'
+                : 'Bot AI berhasil dimatikan sementara untuk kontak ini.',
+            'ai_status'    => $aiStatus,
+            'auto_replied' => !empty($nodeResult['autoReplied'])
+        ]);
+    }
+
+    /**
+     * Normalisasi nomor Indonesia (08xx / 8xx -> 628xx) kecuali ID grup lama berformat strip
+     */
+    private function normalizeContactPhone($contact)
+    {
+        if (strpos($contact, '-') !== false) {
+            return $contact;
+        }
+        $digits = preg_replace('/[^0-9]/', '', $contact);
+        if (substr($digits, 0, 1) === '0') {
+            return '62' . substr($digits, 1);
+        }
+        if (substr($digits, 0, 1) === '8' && strlen($digits) >= 9) {
+            return '62' . $digits;
+        }
+        return $digits;
     }
 
     /**
