@@ -43,6 +43,19 @@ class Device extends Controller {
         
         $data['devices'] = $this->model('Device_model')->getAllDevicesByUser($queryIds);
 
+        // Hitung kapasitas penyimpanan yang digunakan setiap device
+        $storageReport = $this->model('Device_model')->getStorageUsageByUser($queryIds, $data['devices']);
+        $data['total_storage_formatted'] = $storageReport['grand_total_formatted'] ?? '0 B';
+        foreach ($data['devices'] as &$dev) {
+            $did = (int)$dev['id'];
+            $dev['storage'] = $storageReport['per_device'][$did] ?? [
+                'total_bytes' => 0, 'media_bytes' => 0, 'session_bytes' => 0, 'db_bytes' => 0,
+                'media_files' => 0, 'total_messages' => 0,
+                'total_formatted' => '0 B', 'media_formatted' => '0 B', 'session_formatted' => '0 B', 'db_formatted' => '0 B',
+            ];
+        }
+        unset($dev);
+
         // Ambil daftar user untuk dropdown filter (hanya jika admin/super_admin)
         $data['filter_users'] = [];
         $role = $_SESSION['role'] ?? 'user';

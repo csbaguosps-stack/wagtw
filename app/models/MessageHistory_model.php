@@ -105,33 +105,62 @@ class MessageHistory_model {
 
     public function deleteMessage($id, $userId)
     {
+        $this->db->query("SELECT media_path FROM {$this->table} WHERE id = :id AND user_id IN ($userId) LIMIT 1");
+        $this->db->bind('id', $id);
+        $existing = $this->db->single();
+
         $this->db->query("DELETE FROM {$this->table} WHERE id = :id AND user_id IN ($userId)");
         $this->db->bind('id', $id);
         $this->db->execute();
-        return $this->db->rowCount();
+        $rowCount = $this->db->rowCount();
+
+        if ($rowCount > 0 && !empty($existing['media_path'])) {
+            require_once __DIR__ . '/HistoryWaWeb_model.php';
+            HistoryWaWeb_model::cleanupOrphanedMediaFiles($this->db, [$existing['media_path']]);
+        }
+        return $rowCount;
     }
 
     public function bulkDelete($ids, $userId)
     {
         if (empty($ids)) return 0;
-        $inQuery = implode(',', array_fill(0, count($ids), '?'));
-        // Database class di MVC ini biasanya pake PDO ber-nama parameter. 
-        // Karena WAGTW `Database` class punya bind khusus, mending pake loop.
         $deleted = 0;
-        foreach($ids as $id) {
+        $mediaPaths = [];
+        foreach ($ids as $id) {
+            $this->db->query("SELECT media_path FROM {$this->table} WHERE id = :id AND user_id IN ($userId) LIMIT 1");
+            $this->db->bind('id', $id);
+            $row = $this->db->single();
+            if (!empty($row['media_path'])) {
+                $mediaPaths[] = $row['media_path'];
+            }
+
             $this->db->query("DELETE FROM {$this->table} WHERE id = :id AND user_id IN ($userId)");
             $this->db->bind('id', $id);
             $this->db->execute();
             $deleted += $this->db->rowCount();
+        }
+        if ($deleted > 0 && !empty($mediaPaths)) {
+            require_once __DIR__ . '/HistoryWaWeb_model.php';
+            HistoryWaWeb_model::cleanupOrphanedMediaFiles($this->db, $mediaPaths);
         }
         return $deleted;
     }
 
     public function deleteAll($userId)
     {
+        $this->db->query("SELECT DISTINCT media_path FROM {$this->table} WHERE user_id IN ($userId) AND media_path IS NOT NULL AND media_path != ''");
+        $mediaRows = $this->db->resultSet();
+        $mediaPaths = array_column($mediaRows ?: [], 'media_path');
+
         $this->db->query("DELETE FROM {$this->table} WHERE user_id IN ($userId)");
         $this->db->execute();
-        return $this->db->rowCount();
+        $rowCount = $this->db->rowCount();
+
+        if ($rowCount > 0 && !empty($mediaPaths)) {
+            require_once __DIR__ . '/HistoryWaWeb_model.php';
+            HistoryWaWeb_model::cleanupOrphanedMediaFiles($this->db, $mediaPaths);
+        }
+        return $rowCount;
     }
     
     public function getMessageById($id, $userId)

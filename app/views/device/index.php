@@ -24,6 +24,10 @@ if ($dbModels) {
             <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-full shadow-sm" title="Engine otomatis melakukan auto-reconnect, auto-relogin, dan health check setiap 2 menit">
                 <span class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span> Auto-Relogin: 2 Menit
             </span>
+            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-2.5 py-1 rounded-full shadow-sm" title="Total kapasitas penyimpanan yang dipakai seluruh device (Media WA + Sesi WA + Chat DB)">
+                <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/></svg>
+                Total Kapasitas: <?= htmlspecialchars($data['total_storage_formatted'] ?? '0 B') ?>
+            </span>
         </div>
         <p class="text-sm text-gray-500 mt-1">Kelola sesi WhatsApp Multi-Device. Powered by <strong class="text-emerald-600 font-semibold">WAGTW Engine</strong>.</p>
     </div>
@@ -109,27 +113,41 @@ if ($dbModels) {
                             </div>
                         </div>
                     </div>
-                    <div class="flex items-center gap-1.5 mt-1.5 ml-10 dev-status-badge">
+                    <div class="flex items-center gap-1.5 mt-1.5 ml-10 flex-wrap dev-status-badge">
                         <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border <?= $statusColors['bg'] ?> <?= $statusColors['text'] ?>">
                             <span class="w-1.5 h-1.5 <?= $statusColors['dot'] ?> rounded-full <?= $dev['status'] === 'connected' ? 'animate-pulse' : '' ?>"></span>
                             <?= $statusColors['label'] ?>
                         </span>
                     </div>
+                    <?php $st = $dev['storage'] ?? ['total_formatted' => '0 B', 'media_formatted' => '0 B', 'session_formatted' => '0 B', 'db_formatted' => '0 B', 'media_files' => 0, 'total_messages' => 0]; ?>
+                    <div class="sm:hidden mt-1.5 ml-10 text-[11px] text-indigo-700 font-semibold">
+                        💾 Kapasitas: <?= htmlspecialchars($st['total_formatted']) ?> (<?= (int)$st['media_files'] ?> file)
+                    </div>
                 </td>
 
-                <!-- Package Info -->
-                <td class="px-4 py-3.5 min-w-[140px] hidden sm:table-cell">
+                <!-- Package Info & Kapasitas Storage -->
+                <td class="px-4 py-3.5 min-w-[180px] hidden sm:table-cell">
                     <div class="space-y-1">
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex items-center gap-1.5 flex-wrap">
                             <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">Free Plan</span>
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/70"
+                                  title="Rincian Kapasitas — Media: <?= htmlspecialchars($st['media_formatted']) ?> (<?= (int)$st['media_files'] ?> file) | Sesi WA: <?= htmlspecialchars($st['session_formatted']) ?> | Database Chat: <?= htmlspecialchars($st['db_formatted']) ?> (<?= number_format((int)$st['total_messages']) ?> pesan)">
+                                <svg class="w-3 h-3 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/></svg>
+                                <?= htmlspecialchars($st['total_formatted']) ?>
+                            </span>
                         </div>
-                        <div class="flex items-center gap-1.5 text-xs text-gray-500">
-                            <svg class="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
-                            <span>Unlimited Kuota</span>
+                        <div class="text-[10.5px] text-gray-500 flex items-center gap-1.5 flex-wrap">
+                            <span title="Total ukuran foto, video, dan file media">Media: <strong class="text-gray-700"><?= htmlspecialchars($st['media_formatted']) ?></strong> (<?= (int)$st['media_files'] ?> file)</span>
+                            <span class="text-gray-300">•</span>
+                            <span title="Ukuran folder sesi Baileys">Sesi: <strong class="text-gray-700"><?= htmlspecialchars($st['session_formatted']) ?></strong></span>
                         </div>
-                        <div class="flex items-center gap-1.5 text-[11px] text-gray-400">
-                            <svg class="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                            <span><?= date('d M Y', strtotime($dev['created_at'] ?? 'now')) ?></span>
+                        <div class="flex items-center gap-2 text-[11px] text-gray-400">
+                            <span class="inline-flex items-center gap-1">
+                                <svg class="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                                <?= date('d M Y', strtotime($dev['created_at'] ?? 'now')) ?>
+                            </span>
+                            <span class="text-gray-300">•</span>
+                            <span><?= number_format((int)$st['total_messages']) ?> pesan</span>
                         </div>
                     </div>
                 </td>

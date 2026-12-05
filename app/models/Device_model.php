@@ -66,10 +66,153 @@ class Device_model {
 
     public function deleteDevice($id, $userId)
     {
+        $this->db->query("SELECT DISTINCT media_path FROM messages WHERE device_id = :id AND user_id IN ($userId) AND media_path IS NOT NULL AND media_path != ''");
+        $this->db->bind('id', $id);
+        $mediaRows = $this->db->resultSet();
+        $mediaPaths = array_column($mediaRows ?: [], 'media_path');
+
         $this->db->query("DELETE FROM " . $this->table . " WHERE id = :id AND user_id IN ($userId)");
         $this->db->bind('id',      $id);
         $this->db->execute();
-        return $this->db->rowCount();
+        $rowCount = $this->db->rowCount();
+
+        if ($rowCount > 0 && !empty($mediaPaths)) {
+            require_once __DIR__ . '/HistoryWaWeb_model.php';
+            HistoryWaWeb_model::cleanupOrphanedMediaFiles($this->db, $mediaPaths);
+        }
+
+        return $rowCount;
+    }
+
+    /**
+     * Format byte ke ukuran yang mudah dibaca (B, KB, MB, GB)
+     */
+    public static function formatBytes($bytes)
+    {
+        $bytes = max(0, (int)$bytes);
+        if ($bytes < 1024) return $bytes . ' B';
+        if ($bytes < 1048576) return round($bytes / 1024, 1) . ' KB';
+        if ($bytes < 1073741824) return round($bytes / 1048576, 2) . ' MB';
+        return round($bytes / 1073741824, 2) . ' GB';
+    }
+
+    /**
+     * Hitung penggunaan kapasitas disk per device (File Media + Sesi WhatsApp + Estimasi Chat DB)
+     */
+    public function getStorageUsageByUser($userId, array $devices)
+    {
+        if (empty($devices)) {
+            return [
+                'per_device' => [],
+                'grand_total_bytes' => 0,
+                'grand_total_formatted' => '0 B',
+            ];
+        }
+
+        $rootDir = dirname(__DIR__, 2);
+        $publicDir = $rootDir . '/public/';
+        $sessionsRoot = $rootDir . '/server/.sessions/';
+
+        // 1. Statistik pesan & teks DB per device
+        $this->db->query("SELECT device_id,
+                                 COUNT(id) AS total_messages,
+                                 SUM(CASE WHEN media_path IS NOT NULL AND media_path != '' THEN 1 ELSE 0 END) AS media_msg_count,
+                                 SUM(LENGTH(COALESCE(message, '')) + 256) AS db_bytes
+                          FROM messages
+                          WHERE user_id IN ($userId)
+                          GROUP BY device_id");
+        $msgRows = $this->db->resultSet();
+        $msgStatsMap = [];
+        foreach ($msgRows as $mr) {
+            $msgStatsMap[(int)$mr['device_id']] = [
+                'total_messages' => (int)$mr['total_messages'],
+                'media_msg_count' => (int)$mr['media_msg_count'],
+                'db_bytes' => (int)$mr['db_bytes']
+            ];
+        }
+
+        // 2. Ukuran file fisik media unik per device & global
+        $this->db->query("SELECT DISTINCT device_id, media_path
+                          FROM messages
+                          WHERE user_id IN ($userId) AND media_path IS NOT NULL AND media_path != ''");
+        $mediaRows = $this->db->resultSet();
+        $mediaStatsMap = [];
+        $globalMediaBytes = 0;
+        $seenGlobalFiles = [];
+        foreach ($mediaRows as $m) {
+            $did = (int)$m['device_id'];
+            if (!isset($mediaStatsMap[$did])) {
+                $mediaStatsMap[$did] = ['bytes' => 0, 'files' => 0];
+            }
+            $rel = ltrim(str_replace('\\', '/', $m['media_path']), '/');
+            $abs = $publicDir . $rel;
+            if (is_file($abs)) {
+                $sz = @filesize($abs);
+                if ($sz !== false) {
+                    $mediaStatsMap[$did]['bytes'] += (int)$sz;
+                    $mediaStatsMap[$did]['files']++;
+                    if (!isset($seenGlobalFiles[$rel])) {
+                        $seenGlobalFiles[$rel] = true;
+                        $globalMediaBytes += (int)$sz;
+                    }
+                }
+            }
+        }
+
+        // 3. Gabungkan per device (termasuk ukuran folder .sessions/<session_id>)
+        $perDevice = [];
+        $grandTotalNonMedia = 0;
+
+        foreach ($devices as $dev) {
+            $did = (int)$dev['id'];
+            $sid = $dev['session_id'] ?? '';
+
+            $sessionBytes = 0;
+            if (!empty($sid)) {
+                $sessDir = $sessionsRoot . basename($sid);
+                if (is_dir($sessDir)) {
+                    try {
+                        $it = new RecursiveIteratorIterator(
+                            new RecursiveDirectoryIterator($sessDir, FilesystemIterator::SKIP_DOTS)
+                        );
+                        foreach ($it as $file) {
+                            if ($file->isFile()) {
+                                $sessionBytes += (int)$file->getSize();
+                            }
+                        }
+                    } catch (\Throwable $e) { }
+                }
+            }
+
+            $mediaBytes = $mediaStatsMap[$did]['bytes'] ?? 0;
+            $mediaFiles = $mediaStatsMap[$did]['files'] ?? 0;
+            $dbBytes    = $msgStatsMap[$did]['db_bytes'] ?? 0;
+            $totalMsgs  = $msgStatsMap[$did]['total_messages'] ?? 0;
+            $totalBytes = $mediaBytes + $sessionBytes + $dbBytes;
+
+            $grandTotalNonMedia += ($sessionBytes + $dbBytes);
+
+            $perDevice[$did] = [
+                'total_bytes'       => $totalBytes,
+                'media_bytes'       => $mediaBytes,
+                'session_bytes'     => $sessionBytes,
+                'db_bytes'          => $dbBytes,
+                'media_files'       => $mediaFiles,
+                'total_messages'    => $totalMsgs,
+                'total_formatted'   => self::formatBytes($totalBytes),
+                'media_formatted'   => self::formatBytes($mediaBytes),
+                'session_formatted' => self::formatBytes($sessionBytes),
+                'db_formatted'      => self::formatBytes($dbBytes),
+            ];
+        }
+
+        $grandTotalBytes = $globalMediaBytes + $grandTotalNonMedia;
+
+        return [
+            'per_device' => $perDevice,
+            'grand_total_bytes' => $grandTotalBytes,
+            'grand_total_formatted' => self::formatBytes($grandTotalBytes),
+        ];
     }
 
     public function updateName($id, $userId, $name)

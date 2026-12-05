@@ -190,22 +190,82 @@ class HistoryWaWeb_model {
     }
 
     /**
-     * Hapus seluruh percakapan dengan kontak tertentu
+     * Hapus file fisik di folder public/uploads/waweb/ yang sudah tidak direferensikan oleh pesan manapun.
+     * File di folder uploads/broadcasts/ tetap dilindungi agar campaign broadcast lain tidak terganggu.
+     */
+    public static function cleanupOrphanedMediaFiles($db, array $mediaPaths)
+    {
+        $uniquePaths = array_values(array_unique(array_filter(array_map('trim', $mediaPaths))));
+        if (empty($uniquePaths)) return 0;
+
+        $wawebBaseDir = realpath(dirname(__DIR__, 2) . '/public/uploads/waweb');
+        if ($wawebBaseDir === false || !is_dir($wawebBaseDir)) return 0;
+
+        $deletedCount = 0;
+        foreach ($uniquePaths as $rawPath) {
+            $rel = ltrim(str_replace('\\', '/', $rawPath), '/');
+            // Hanya hapus file milik History WA Web (uploads/waweb/...)
+            if (strpos($rel, 'uploads/waweb/') !== 0) {
+                continue;
+            }
+
+            // Pastikan tidak ada baris pesan lain yang masih memakai file ini
+            $db->query("SELECT COUNT(*) AS cnt FROM messages WHERE media_path = :mp");
+            $db->bind('mp', $rawPath);
+            $row = $db->single();
+            if ($row && intval($row['cnt']) > 0) {
+                continue;
+            }
+
+            $absTarget = dirname(__DIR__, 2) . '/public/' . $rel;
+            $realTarget = realpath($absTarget);
+            if ($realTarget !== false && strpos($realTarget, $wawebBaseDir) === 0 && is_file($realTarget)) {
+                if (@unlink($realTarget)) {
+                    $deletedCount++;
+                    // Hapus folder bulan jika kosong
+                    $parentDir = dirname($realTarget);
+                    if ($parentDir !== $wawebBaseDir && is_dir($parentDir)) {
+                        $remaining = @scandir($parentDir);
+                        if (is_array($remaining) && count($remaining) <= 2) {
+                            @rmdir($parentDir);
+                        }
+                    }
+                }
+            }
+        }
+        return $deletedCount;
+    }
+
+    /**
+     * Hapus seluruh percakapan dengan kontak tertentu (beserta file media terkait)
      */
     public function deleteConversation($userId, $deviceId, $contactPhone)
     {
         $cleanPhone = preg_replace('/[^0-9]/', '', $contactPhone);
-        $sql = "DELETE FROM messages 
-                WHERE user_id IN ($userId)";
+        $whereSql = "user_id IN ($userId)";
         if ($deviceId > 0) {
-            $sql .= " AND device_id = :device_id";
+            $whereSql .= " AND device_id = :device_id";
         }
-        $sql .= " AND (
-                      (direction = 'in' AND (from_phone = :contact_in OR REPLACE(from_phone, '+', '') = :clean_in))
-                      OR
-                      (direction = 'out' AND (to_phone = :contact_out OR REPLACE(to_phone, '+', '') = :clean_out))
-                  )";
-        $this->db->query($sql);
+        $whereSql .= " AND (
+                          (direction = 'in' AND (from_phone = :contact_in OR REPLACE(from_phone, '+', '') = :clean_in))
+                          OR
+                          (direction = 'out' AND (to_phone = :contact_out OR REPLACE(to_phone, '+', '') = :clean_out))
+                      )";
+
+        // 1. Kumpulkan semua media_path sebelum baris dihapus
+        $this->db->query("SELECT DISTINCT media_path FROM messages WHERE {$whereSql} AND media_path IS NOT NULL AND media_path != ''");
+        if ($deviceId > 0) {
+            $this->db->bind('device_id', $deviceId);
+        }
+        $this->db->bind('contact_in', $contactPhone);
+        $this->db->bind('clean_in', $cleanPhone);
+        $this->db->bind('contact_out', $contactPhone);
+        $this->db->bind('clean_out', $cleanPhone);
+        $mediaRows = $this->db->resultSet();
+        $mediaPaths = array_column($mediaRows ?: [], 'media_path');
+
+        // 2. Hapus pesan dari database
+        $this->db->query("DELETE FROM messages WHERE {$whereSql}");
         if ($deviceId > 0) {
             $this->db->bind('device_id', $deviceId);
         }
@@ -214,17 +274,34 @@ class HistoryWaWeb_model {
         $this->db->bind('contact_out', $contactPhone);
         $this->db->bind('clean_out', $cleanPhone);
         $this->db->execute();
-        return $this->db->rowCount();
+        $rowCount = $this->db->rowCount();
+
+        // 3. Hapus file fisik yang sudah tidak terpakai
+        if ($rowCount > 0 && !empty($mediaPaths)) {
+            self::cleanupOrphanedMediaFiles($this->db, $mediaPaths);
+        }
+
+        return $rowCount;
     }
 
     /**
-     * Hapus satu pesan spesifik
+     * Hapus satu pesan spesifik (beserta file media terkait jika ada)
      */
     public function deleteMessage($id, $userId)
     {
+        $this->db->query("SELECT media_path FROM messages WHERE id = :id AND user_id IN ($userId) LIMIT 1");
+        $this->db->bind('id', $id);
+        $existing = $this->db->single();
+
         $this->db->query("DELETE FROM messages WHERE id = :id AND user_id IN ($userId)");
         $this->db->bind('id', $id);
         $this->db->execute();
-        return $this->db->rowCount();
+        $rowCount = $this->db->rowCount();
+
+        if ($rowCount > 0 && !empty($existing['media_path'])) {
+            self::cleanupOrphanedMediaFiles($this->db, [$existing['media_path']]);
+        }
+
+        return $rowCount;
     }
 }
