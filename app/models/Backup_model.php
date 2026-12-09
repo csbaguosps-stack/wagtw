@@ -875,6 +875,532 @@ class Backup_model {
         ];
     }
 
+    // ─── RESTORE CHAT SESUAI DEVICE ──────────────────────────────────────────
+
+    /**
+     * Analisa isi file backup (.zip / .json / .csv) dan daftar device sumber di dalamnya
+     */
+    public function inspectBackupFile($filePath, $ext, $visibleUserIdStr)
+    {
+        $parsed = $this->parseBackupArchiveData($filePath, $ext);
+        if (!$parsed['ok']) {
+            return $parsed;
+        }
+
+        $visibleDevices = $this->getDevicesWithChatStats($visibleUserIdStr);
+        $byId = [];
+        $byPhone = [];
+        foreach ($visibleDevices as $vd) {
+            $byId[intval($vd['id'])] = $vd;
+            $norm = preg_replace('/[^0-9]/', '', (string)($vd['phone'] ?? ''));
+            if ($norm !== '') {
+                $byPhone[$norm] = $vd;
+            }
+        }
+
+        $sourceMap = [];
+        foreach ($parsed['messages'] as $m) {
+            $srcId    = intval($m['device_id'] ?? 0);
+            $srcName  = trim((string)($m['device_name'] ?? ''));
+            $srcPhone = preg_replace('/[^0-9]/', '', (string)($m['device_phone'] ?? ''));
+            $key      = $srcId . '|' . $srcPhone . '|' . $srcName;
+
+            if (!isset($sourceMap[$key])) {
+                $matched = null;
+                if ($srcId > 0 && isset($byId[$srcId])) {
+                    $matched = $byId[$srcId];
+                } elseif ($srcPhone !== '' && isset($byPhone[$srcPhone])) {
+                    $matched = $byPhone[$srcPhone];
+                }
+
+                $sourceMap[$key] = [
+                    'source_key'         => $key,
+                    'source_device_id'   => $srcId,
+                    'device_name'        => $srcName ?: ($srcId > 0 ? "Device #{$srcId}" : 'Device Tidak Diketahui'),
+                    'device_phone'       => $srcPhone,
+                    'message_count'      => 0,
+                    'media_count'        => 0,
+                    'matched_device_id'  => $matched ? intval($matched['id']) : 0,
+                    'matched_device_name'=> $matched ? ($matched['name'] ?: ('Device #' . $matched['id'])) : null,
+                ];
+            }
+
+            $sourceMap[$key]['message_count']++;
+            if (!empty($m['media_path']) || !empty($m['media_archive_path'])) {
+                $sourceMap[$key]['media_count']++;
+            }
+        }
+
+        return [
+            'ok'                   => true,
+            'format'               => $ext,
+            'total_messages'       => count($parsed['messages']),
+            'media_entries_in_zip' => $parsed['zip_media_count'],
+            'source_devices'       => array_values($sourceMap),
+        ];
+    }
+
+    /**
+     * Eksekusi restore chat (& media dari ZIP jika ada) ke target device tertentu atau auto-match
+     */
+    public function executeRestoreFromFile($filePath, $ext, $visibleUserIdStr, $options = [])
+    {
+        $parsed = $this->parseBackupArchiveData($filePath, $ext);
+        if (!$parsed['ok']) {
+            return $parsed;
+        }
+
+        $targetDeviceId = intval($options['target_device_id'] ?? 0);
+        $sourceKey      = trim((string)($options['source_key'] ?? 'all'));
+        $sourceDeviceId = isset($options['source_device_id']) && $options['source_device_id'] !== '' ? intval($options['source_device_id']) : null;
+        $skipDuplicates = !isset($options['skip_duplicates']) || (bool)$options['skip_duplicates'];
+        $restoreMedia   = !isset($options['restore_media']) || (bool)$options['restore_media'];
+
+        $visibleDevices = $this->getDevicesWithChatStats($visibleUserIdStr);
+        $byId    = [];
+        $byPhone = [];
+        foreach ($visibleDevices as $vd) {
+            $byId[intval($vd['id'])] = $vd;
+            $norm = preg_replace('/[^0-9]/', '', (string)($vd['phone'] ?? ''));
+            if ($norm !== '') {
+                $byPhone[$norm] = $vd;
+            }
+        }
+
+        $explicitTarget = null;
+        if ($targetDeviceId > 0) {
+            if (!isset($byId[$targetDeviceId])) {
+                return ['ok' => false, 'message' => 'Device tujuan tidak ditemukan atau akses ditolak.'];
+            }
+            $explicitTarget = $byId[$targetDeviceId];
+        }
+
+        $zip = null;
+        if ($ext === 'zip' && $restoreMedia && class_exists('ZipArchive')) {
+            $z = new ZipArchive();
+            if ($z->open($filePath) === true) {
+                $zip = $z;
+            }
+        }
+
+        $allowedTypes  = ['text', 'image', 'audio', 'video', 'document', 'location', 'sticker', 'vcard', 'button', 'list', 'other'];
+        $allowedStatus = ['pending', 'sent', 'delivered', 'read', 'played', 'failed'];
+
+        $inserted               = 0;
+        $updated                = 0;
+        $skippedDuplicates      = 0;
+        $skippedUnmatchedDevice = 0;
+        $restoredMediaFiles     = 0;
+        $totalProcessed         = 0;
+        $extractedMediaCache    = [];
+        $targetDevicesUsed      = [];
+
+        foreach ($parsed['messages'] as $m) {
+            $mSrcId    = intval($m['device_id'] ?? 0);
+            $mSrcName  = trim((string)($m['device_name'] ?? ''));
+            $mSrcPhone = preg_replace('/[^0-9]/', '', (string)($m['device_phone'] ?? ''));
+            $mKey      = $mSrcId . '|' . $mSrcPhone . '|' . $mSrcName;
+
+            if ($sourceKey !== '' && $sourceKey !== 'all' && $mKey !== $sourceKey) {
+                continue;
+            }
+            if ($sourceDeviceId !== null && $sourceDeviceId > 0 && $mSrcId !== $sourceDeviceId) {
+                continue;
+            }
+
+            $totalProcessed++;
+
+            // Tentukan device tujuan (spesifik atau auto-match ID / nomor WA)
+            $destDev = $explicitTarget;
+            if ($destDev === null) {
+                if ($mSrcId > 0 && isset($byId[$mSrcId])) {
+                    $destDev = $byId[$mSrcId];
+                } elseif ($mSrcPhone !== '' && isset($byPhone[$mSrcPhone])) {
+                    $destDev = $byPhone[$mSrcPhone];
+                }
+            }
+
+            if ($destDev === null) {
+                $skippedUnmatchedDevice++;
+                continue;
+            }
+
+            $destDevId   = intval($destDev['id']);
+            $destUserId  = intval($destDev['user_id']);
+            $destPhone   = preg_replace('/[^0-9]/', '', (string)($destDev['phone'] ?? '')) ?: $mSrcPhone;
+            $targetDevicesUsed[$destDevId] = $destDev['name'] ?: ('Device #' . $destDevId);
+
+            $direction = (($m['direction'] ?? '') === 'in') ? 'in' : 'out';
+            $contact   = preg_replace('/[^0-9-]/', '', (string)($m['contact_phone'] ?? ''));
+            $fromPhone = preg_replace('/[^0-9-]/', '', (string)($m['from_phone'] ?? ''));
+            $toPhone   = preg_replace('/[^0-9-]/', '', (string)($m['to_phone'] ?? ''));
+
+            if ($direction === 'in') {
+                if ($fromPhone === '') $fromPhone = $contact;
+                if ($toPhone === '')   $toPhone   = $destPhone ?: $fromPhone;
+            } else {
+                if ($toPhone === '')   $toPhone   = $contact;
+                if ($fromPhone === '') $fromPhone = $destPhone ?: $toPhone;
+            }
+            if ($fromPhone === '' || $toPhone === '') {
+                continue;
+            }
+
+            $msgType = strtolower(trim((string)($m['msg_type'] ?? 'text')));
+            if (!in_array($msgType, $allowedTypes, true)) {
+                $msgType = 'text';
+            }
+
+            $status = strtolower(trim((string)($m['status'] ?? '')));
+            if (!in_array($status, $allowedStatus, true)) {
+                $status = ($direction === 'out') ? 'sent' : 'delivered';
+            }
+
+            $waMsgId = isset($m['wa_msg_id']) ? trim((string)$m['wa_msg_id']) : '';
+            if ($waMsgId === '') $waMsgId = null;
+            if ($waMsgId !== null && strlen($waMsgId) > 150) {
+                $waMsgId = substr($waMsgId, 0, 150);
+            }
+
+            $bodyText  = isset($m['message']) ? (string)$m['message'] : '';
+            $createdAt = trim((string)($m['created_at'] ?? ''));
+            if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $createdAt)) {
+                $ts = $createdAt !== '' ? strtotime($createdAt) : false;
+                $createdAt = $ts ? date('Y-m-d H:i:s', $ts) : date('Y-m-d H:i:s');
+            }
+
+            // Pulihkan media dari ZIP ke public/uploads/waweb/... bila tersedia
+            $mediaPathForDb = !empty($m['media_path']) ? trim((string)$m['media_path']) : null;
+            if ($zip !== null && $restoreMedia) {
+                $zipEntry = !empty($m['media_archive_path']) ? trim((string)$m['media_archive_path']) : '';
+                if ($zipEntry === '' && $mediaPathForDb !== null) {
+                    $cleanRel = ltrim(str_replace('\\', '/', $mediaPathForDb), '/');
+                    $cleanRel = preg_replace('/^uploads\/waweb\//', '', $cleanRel);
+                    $cleanRel = preg_replace('/^uploads\//', '', $cleanRel);
+                    $zipEntry = 'media/' . $cleanRel;
+                }
+
+                if ($zipEntry !== '') {
+                    if (isset($extractedMediaCache[$zipEntry])) {
+                        $mediaPathForDb = $extractedMediaCache[$zipEntry];
+                    } else {
+                        $restoredRel = $this->extractSafeMediaFromZip($zip, $zipEntry, $mediaPathForDb);
+                        if ($restoredRel !== null) {
+                            $extractedMediaCache[$zipEntry] = $restoredRel['rel'];
+                            $mediaPathForDb = $restoredRel['rel'];
+                            if (!empty($restoredRel['created'])) {
+                                $restoredMediaFiles++;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Cek duplikat pesan pada device tujuan
+            $existingId = null;
+            if ($waMsgId !== null) {
+                $this->db->query("SELECT id FROM messages WHERE device_id = :did AND wa_msg_id = :wid LIMIT 1");
+                $this->db->bind('did', $destDevId);
+                $this->db->bind('wid', $waMsgId);
+                $ex = $this->db->single();
+                if ($ex && !empty($ex['id'])) {
+                    $existingId = intval($ex['id']);
+                }
+            } else {
+                $this->db->query("SELECT id FROM messages
+                                  WHERE device_id = :did
+                                    AND from_phone = :fp
+                                    AND to_phone = :tp
+                                    AND direction = :dir
+                                    AND created_at = :ca
+                                    AND COALESCE(message, '') = :msg
+                                  LIMIT 1");
+                $this->db->bind('did', $destDevId);
+                $this->db->bind('fp', $fromPhone);
+                $this->db->bind('tp', $toPhone);
+                $this->db->bind('dir', $direction);
+                $this->db->bind('ca', $createdAt);
+                $this->db->bind('msg', $bodyText);
+                $ex = $this->db->single();
+                if ($ex && !empty($ex['id'])) {
+                    $existingId = intval($ex['id']);
+                }
+            }
+
+            if ($existingId !== null) {
+                if ($skipDuplicates) {
+                    $skippedDuplicates++;
+                    continue;
+                }
+                $this->db->query("UPDATE messages
+                                  SET msg_type = :mt,
+                                      message = :msg,
+                                      media_path = COALESCE(:mp, media_path),
+                                      status = :st,
+                                      updated_at = NOW()
+                                  WHERE id = :id");
+                $this->db->bind('mt', $msgType);
+                $this->db->bind('msg', $bodyText);
+                $this->db->bind('mp', $mediaPathForDb);
+                $this->db->bind('st', $status);
+                $this->db->bind('id', $existingId);
+                $this->db->execute();
+                $updated++;
+                continue;
+            }
+
+            $contactForGroup = ($direction === 'in') ? $fromPhone : $toPhone;
+            $isGroup = (strpos($contactForGroup, '-') !== false || strlen($contactForGroup) >= 14) ? 1 : 0;
+
+            $this->db->query("INSERT INTO messages
+                                (user_id, device_id, wa_msg_id, from_phone, to_phone, msg_type, message, media_path, direction, status, is_group, is_deleted, webhook_sent, created_at, updated_at)
+                              VALUES
+                                (:uid, :did, :wid, :fp, :tp, :mt, :msg, :mp, :dir, :st, :grp, 0, 1, :ca, NOW())");
+            $this->db->bind('uid', $destUserId);
+            $this->db->bind('did', $destDevId);
+            $this->db->bind('wid', $waMsgId);
+            $this->db->bind('fp', $fromPhone);
+            $this->db->bind('tp', $toPhone);
+            $this->db->bind('mt', $msgType);
+            $this->db->bind('msg', $bodyText);
+            $this->db->bind('mp', $mediaPathForDb);
+            $this->db->bind('dir', $direction);
+            $this->db->bind('st', $status);
+            $this->db->bind('grp', $isGroup);
+            $this->db->bind('ca', $createdAt);
+            $this->db->execute();
+            $inserted++;
+        }
+
+        if ($zip !== null) {
+            $zip->close();
+        }
+
+        return [
+            'ok'                       => true,
+            'total_processed'          => $totalProcessed,
+            'inserted'                 => $inserted,
+            'updated'                  => $updated,
+            'skipped_duplicates'       => $skippedDuplicates,
+            'skipped_unmatched_device' => $skippedUnmatchedDevice,
+            'restored_media_files'     => $restoredMediaFiles,
+            'target_devices_used'      => array_values($targetDevicesUsed),
+        ];
+    }
+
+    /**
+     * Parse pesan dari file backup (.zip / .json / .csv)
+     */
+    private function parseBackupArchiveData($filePath, $ext)
+    {
+        $ext = strtolower(trim((string)$ext));
+        $messages = [];
+        $zipMediaCount = 0;
+
+        if ($ext === 'zip') {
+            if (!class_exists('ZipArchive')) {
+                return ['ok' => false, 'message' => 'Ekstensi PHP ZipArchive tidak tersedia di server.'];
+            }
+            $zip = new ZipArchive();
+            if ($zip->open($filePath) !== true) {
+                return ['ok' => false, 'message' => 'File arsip ZIP tidak valid atau rusak.'];
+            }
+
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entryName = $zip->getNameIndex($i);
+                if (strpos($entryName, 'media/') === 0 && substr($entryName, -1) !== '/') {
+                    $zipMediaCount++;
+                }
+            }
+
+            $jsonRaw = $zip->getFromName('chats.json');
+            if ($jsonRaw !== false) {
+                $zip->close();
+                return $this->parseJsonStringToMessages($jsonRaw, $zipMediaCount);
+            }
+
+            $csvRaw = $zip->getFromName('chats.csv');
+            $zip->close();
+            if ($csvRaw !== false) {
+                $tmp = tempnam(sys_get_temp_dir(), 'wagtw_rcsv_');
+                @file_put_contents($tmp, $csvRaw);
+                $res = $this->parseCsvFileToMessages($tmp);
+                @unlink($tmp);
+                return $res;
+            }
+
+            return ['ok' => false, 'message' => 'Arsip ZIP tidak berisi chats.json atau chats.csv yang valid.'];
+        }
+
+        if ($ext === 'json') {
+            $jsonRaw = @file_get_contents($filePath);
+            if ($jsonRaw === false) {
+                return ['ok' => false, 'message' => 'Gagal membaca file JSON backup.'];
+            }
+            return $this->parseJsonStringToMessages($jsonRaw, 0);
+        }
+
+        if ($ext === 'csv') {
+            return $this->parseCsvFileToMessages($filePath);
+        }
+
+        return ['ok' => false, 'message' => 'Format file restore harus .zip, .json, atau .csv.'];
+    }
+
+    private function parseJsonStringToMessages($jsonRaw, $zipMediaCount = 0)
+    {
+        $decoded = json_decode($jsonRaw, true);
+        if (!is_array($decoded)) {
+            return ['ok' => false, 'message' => 'Format file JSON tidak valid.'];
+        }
+        $msgs = isset($decoded['messages']) && is_array($decoded['messages'])
+            ? $decoded['messages']
+            : (isset($decoded[0]) ? $decoded : null);
+
+        if (!is_array($msgs)) {
+            return ['ok' => false, 'message' => 'Struktur JSON tidak memiliki daftar messages yang valid.'];
+        }
+
+        return [
+            'ok'              => true,
+            'messages'        => $msgs,
+            'zip_media_count' => $zipMediaCount,
+        ];
+    }
+
+    private function parseCsvFileToMessages($csvFilePath)
+    {
+        $fp = @fopen($csvFilePath, 'r');
+        if (!$fp) {
+            return ['ok' => false, 'message' => 'Gagal membuka file CSV backup.'];
+        }
+
+        $header = fgetcsv($fp);
+        if (!is_array($header) || empty($header)) {
+            fclose($fp);
+            return ['ok' => false, 'message' => 'File CSV kosong atau header tidak valid.'];
+        }
+        $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string)$header[0]);
+        $colIdx = [];
+        foreach ($header as $i => $h) {
+            $colIdx[strtolower(trim((string)$h))] = $i;
+        }
+
+        $getCol = function ($row, $names, $fallbackIdx) use ($colIdx) {
+            foreach ($names as $n) {
+                if (isset($colIdx[$n]) && isset($row[$colIdx[$n]])) {
+                    return trim((string)$row[$colIdx[$n]]);
+                }
+            }
+            return isset($row[$fallbackIdx]) ? trim((string)$row[$fallbackIdx]) : '';
+        };
+
+        $messages = [];
+        while (($row = fgetcsv($fp)) !== false) {
+            if (!is_array($row) || count($row) < 6) continue;
+
+            $dirRaw = strtolower($getCol($row, ['arah', 'direction'], 6));
+            $dir    = (strpos($dirRaw, 'masuk') !== false || $dirRaw === 'in') ? 'in' : 'out';
+
+            $devPhone = ltrim($getCol($row, ['nomor device', 'device_phone'], 4), "'");
+            $contact  = ltrim($getCol($row, ['nomor kontak', 'contact_phone'], 5), "'");
+            if ($devPhone === '-') $devPhone = '';
+            if ($contact === '-')  $contact  = '';
+
+            $messages[] = [
+                'id'           => intval($getCol($row, ['id'], 0)),
+                'created_at'   => $getCol($row, ['waktu', 'created_at'], 1),
+                'device_id'    => intval($getCol($row, ['device id', 'device_id'], 2)),
+                'device_name'  => $getCol($row, ['nama device', 'device_name'], 3),
+                'device_phone' => $devPhone,
+                'contact_phone'=> $contact,
+                'from_phone'   => $dir === 'in' ? $contact : $devPhone,
+                'to_phone'     => $dir === 'out' ? $contact : $devPhone,
+                'direction'    => $dir,
+                'msg_type'     => $getCol($row, ['tipe pesan', 'msg_type'], 7) ?: 'text',
+                'message'      => $getCol($row, ['isi pesan', 'message'], 8),
+                'media_path'   => $getCol($row, ['path media', 'media_path'], 9),
+                'status'       => $getCol($row, ['status'], 10),
+                'wa_msg_id'    => $getCol($row, ['wa message id', 'wa_msg_id'], 11),
+            ];
+        }
+        fclose($fp);
+
+        return [
+            'ok'              => true,
+            'messages'        => $messages,
+            'zip_media_count' => 0,
+        ];
+    }
+
+    /**
+     * Ekstrak file media dari dalam ZIP ke public/uploads/waweb/ secara aman
+     */
+    private function extractSafeMediaFromZip($zip, $zipEntry, $origDbMediaPath = null)
+    {
+        $entryClean = ltrim(str_replace('\\', '/', $zipEntry), '/');
+        if ($entryClean === '' || strpos($entryClean, 'media/') !== 0 || strpos($entryClean, '..') !== false) {
+            return null;
+        }
+
+        $ext = strtolower(pathinfo($entryClean, PATHINFO_EXTENSION));
+        $blockedExts = ['php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'pht', 'phar', 'pl', 'py', 'jsp', 'asp', 'aspx', 'sh', 'bash', 'cgi', 'exe', 'bat', 'cmd', 'js', 'mjs', 'cjs', 'htm', 'html', 'svg'];
+        if ($ext === '' || in_array($ext, $blockedExts, true)) {
+            return null;
+        }
+
+        $stream = $zip->getStream($zipEntry);
+        if (!$stream) {
+            $stream = $zip->getStream($entryClean);
+        }
+        if (!$stream) {
+            return null;
+        }
+
+        $subRel = preg_replace('/^media\//', '', $entryClean);
+        $subParts = array_values(array_filter(explode('/', $subRel), function ($seg) {
+            return $seg !== '' && $seg !== '.' && $seg !== '..';
+        }));
+        if (empty($subParts)) {
+            fclose($stream);
+            return null;
+        }
+
+        $fileName = preg_replace('/[^a-zA-Z0-9._-]/', '_', array_pop($subParts));
+        $subFolder = 'restored';
+        if (!empty($subParts) && preg_match('/^\d{4}-\d{2}$/', $subParts[0])) {
+            $subFolder = $subParts[0];
+        } elseif ($origDbMediaPath && preg_match('#uploads/waweb/(\d{4}-\d{2})/#', $origDbMediaPath, $m)) {
+            $subFolder = $m[1];
+        }
+
+        $relTarget = 'uploads/waweb/' . $subFolder . '/' . $fileName;
+        $absDir    = dirname(__DIR__, 2) . '/public/uploads/waweb/' . $subFolder;
+        if (!is_dir($absDir)) {
+            @mkdir($absDir, 0777, true);
+        }
+        $absTarget = $absDir . '/' . $fileName;
+
+        $created = false;
+        if (!is_file($absTarget)) {
+            $outFp = @fopen($absTarget, 'wb');
+            if (!$outFp) {
+                fclose($stream);
+                return null;
+            }
+            while (!feof($stream)) {
+                $chunk = fread($stream, 8192);
+                if ($chunk === false) break;
+                fwrite($outFp, $chunk);
+            }
+            fclose($outFp);
+            $created = true;
+        }
+        fclose($stream);
+
+        return ['rel' => $relTarget, 'created' => $created];
+    }
+
     /**
      * Resolve path media secara aman agar hanya membaca file yang benar-benar ada di public/uploads/
      */

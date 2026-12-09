@@ -366,6 +366,11 @@
                                     <a href="<?= BASEURL ?>/backup/downloadAuto?file=<?= urlencode($af['filename']) ?>" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition">
                                         Download
                                     </a>
+                                    <?php if (in_array(strtolower($af['format']), ['zip', 'json', 'csv'], true)): ?>
+                                    <button type="button" onclick="window.selectAutoBackupForRestore('<?= htmlspecialchars($af['filename'], ENT_QUOTES) ?>')" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition cursor-pointer" title="Restore chat dari arsip ini">
+                                        Restore
+                                    </button>
+                                    <?php endif; ?>
                                     <button type="button" onclick="window.deleteAutoBackupFile('<?= htmlspecialchars($af['filename'], ENT_QUOTES) ?>')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition cursor-pointer">
                                         Hapus
                                     </button>
@@ -381,6 +386,98 @@
         <div class="px-5 py-3 bg-gray-50 border-t border-gray-100 text-[11px] text-gray-500 flex flex-wrap items-center justify-between gap-2">
             <span>Backup harian berjalan otomatis bersama keep-alive engine &amp; Cron cPanel: <code class="bg-white px-1.5 py-0.5 rounded border border-gray-200 text-gray-700">GET <?= htmlspecialchars(BASEURL) ?>/backup/cron</code></span>
             <span class="font-semibold text-emerald-700">Retensi tetap: 7 Hari</span>
+        </div>
+    </div>
+
+    <!-- Restore Chat Sesuai Device -->
+    <div id="restore-chat-card" class="bg-white rounded-2xl sm:rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-6 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-3">
+            <div>
+                <div class="flex items-center gap-2">
+                    <h3 class="text-base font-bold text-gray-800">Restore Chat Sesuai Device</h3>
+                    <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold uppercase">ZIP / JSON / CSV</span>
+                </div>
+                <p class="text-xs text-gray-500 mt-0.5">
+                    Pulihkan riwayat chat &amp; media dari file backup hasil unduhan atau langsung dari arsip Auto Backup 7 hari ke device pilihan Anda.
+                </p>
+            </div>
+        </div>
+
+        <!-- Step 1: Pilih Sumber Backup -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+            <div class="lg:col-span-5">
+                <label for="restore-file-input" class="block text-xs font-bold text-gray-700 mb-1.5">1A. Upload File Backup (.zip / .json / .csv)</label>
+                <input type="file" id="restore-file-input" accept=".zip,.json,.csv" class="block w-full text-xs text-gray-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 border border-gray-200 rounded-xl bg-gray-50 cursor-pointer">
+            </div>
+
+            <div class="lg:col-span-4">
+                <label for="restore-auto-select" class="block text-xs font-bold text-gray-700 mb-1.5">1B. Atau Pilih dari Arsip Auto Backup</label>
+                <select id="restore-auto-select" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 font-medium focus:bg-white focus:border-indigo-500 outline-none">
+                    <option value="">-- Gunakan File Upload (1A) --</option>
+                    <?php foreach ($autoFiles as $af): ?>
+                        <?php if (in_array(strtolower($af['format']), ['zip', 'json', 'csv'], true)): ?>
+                        <option value="<?= htmlspecialchars($af['filename']) ?>"><?= htmlspecialchars($af['filename']) ?> (<?= htmlspecialchars($af['size_formatted']) ?>)</option>
+                        <?php endif; ?>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div class="lg:col-span-3">
+                <button type="button" id="btn-inspect-restore" class="w-full px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer">
+                    Analisa File Backup
+                </button>
+            </div>
+        </div>
+
+        <!-- Step 2: Pemetaan Source Device -> Target Device -->
+        <div id="restore-mapping-panel" class="hidden p-4 sm:p-5 rounded-2xl bg-indigo-50/40 border border-indigo-200/80 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs font-bold text-indigo-900" id="restore-inspect-summary">Hasil analisa file backup:</div>
+                <span class="text-[11px] text-indigo-700 font-semibold" id="restore-inspect-media-badge"></span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="restore-source-key" class="block text-xs font-bold text-gray-700 mb-1.5">2. Pilih Sumber Device di dalam File Backup</label>
+                    <select id="restore-source-key" class="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs text-gray-800 font-medium focus:border-indigo-500 outline-none">
+                        <option value="all">Semua Device di dalam File Backup</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="restore-target-device-id" class="block text-xs font-bold text-gray-700 mb-1.5">3. Restore ke Target Device Saat Ini</label>
+                    <select id="restore-target-device-id" class="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs text-gray-800 font-medium focus:border-indigo-500 outline-none">
+                        <option value="0">Otomatis Cocokkan Device Asli (ID / Nomor WA)</option>
+                        <?php foreach ($devices as $dev): ?>
+                            <option value="<?= intval($dev['id']) ?>">
+                                <?= htmlspecialchars($dev['name'] ?: ('Device #' . $dev['id'])) ?>
+                                <?= !empty($dev['phone']) ? ' (+' . htmlspecialchars($dev['phone']) . ')' : '' ?>
+                                [ID #<?= intval($dev['id']) ?>]
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-indigo-200/60">
+                <div class="flex flex-wrap items-center gap-4 text-xs text-gray-700">
+                    <label class="inline-flex items-center gap-2 cursor-pointer font-medium">
+                        <input type="checkbox" id="restore-skip-duplicates" checked class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                        <span>Lewati pesan duplikat (Aman)</span>
+                    </label>
+                    <label id="wrap-restore-media" class="inline-flex items-center gap-2 cursor-pointer font-medium">
+                        <input type="checkbox" id="restore-include-media" checked class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                        <span>Pulihkan file media dari arsip ZIP</span>
+                    </label>
+                </div>
+
+                <button type="button" id="btn-execute-restore" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold transition shadow-sm flex items-center justify-center gap-2 cursor-pointer active:scale-95">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                    </svg>
+                    <span>Mulai Restore Chat</span>
+                </button>
+            </div>
         </div>
     </div>
 </div>
@@ -514,9 +611,13 @@
         }
 
         let html = '';
+        let autoOptHtml = '<option value="">-- Gunakan File Upload (1A) --</option>';
         files.forEach(function(af) {
             const safeName = escapeHtmlText(af.filename);
             const dlUrl = BASEURL + '/backup/downloadAuto?file=' + encodeURIComponent(af.filename);
+            if (['ZIP', 'JSON', 'CSV'].includes(String(af.format || '').toUpperCase())) {
+                autoOptHtml += `<option value="${safeName}">${safeName} (${escapeHtmlText(af.size_formatted)})</option>`;
+            }
             html += `<tr class="hover:bg-gray-50/60 transition">
                 <td class="py-3 px-4 font-mono text-xs font-semibold text-gray-800">${safeName}</td>
                 <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold uppercase">${escapeHtmlText(af.format)}</span></td>
@@ -529,12 +630,14 @@
                 <td class="py-3 px-4 text-right whitespace-nowrap">
                     <div class="inline-flex items-center gap-1.5">
                         <a href="${dlUrl}" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition">Download</a>
+                        ${['ZIP', 'JSON', 'CSV'].includes(String(af.format || '').toUpperCase()) ? `<button type="button" onclick="window.selectAutoBackupForRestore('${safeName}')" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition cursor-pointer" title="Restore chat dari arsip ini">Restore</button>` : ''}
                         <button type="button" onclick="window.deleteAutoBackupFile('${safeName}')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition cursor-pointer">Hapus</button>
                     </div>
                 </td>
             </tr>`;
         });
         tbody.html(html);
+        $('#restore-auto-select').html(autoOptHtml);
     }
 
     $('#btn-save-auto-config').on('click', function() {
@@ -628,6 +731,168 @@
             });
         });
     };
+
+    // ─── RESTORE CHAT SESUAI DEVICE ──────────────────────────────────────────
+    function buildRestoreFormData() {
+        const autoFile = $('#restore-auto-select').val() || '';
+        const fileEl   = document.getElementById('restore-file-input');
+        const fd       = new FormData();
+
+        if (autoFile) {
+            fd.append('auto_file', autoFile);
+        } else if (fileEl && fileEl.files && fileEl.files.length > 0) {
+            fd.append('backup_file', fileEl.files[0]);
+        } else {
+            return null;
+        }
+        return fd;
+    }
+
+    function runInspectRestore() {
+        const fd = buildRestoreFormData();
+        if (!fd) {
+            Swal.fire({ icon: 'warning', title: 'Pilih File Backup', text: 'Upload file (.zip/.json/.csv) atau pilih salah satu arsip Auto Backup terlebih dahulu.' });
+            return;
+        }
+
+        const btn = $('#btn-inspect-restore').prop('disabled', true).text('Menganalisa...');
+        $.ajax({
+            url: BASEURL + '/backup/inspectRestore',
+            type: 'POST',
+            data: fd,
+            processData: false,
+            contentType: false,
+            dataType: 'json',
+            success: function(res) {
+                if (res && res.status === 'success' && res.data) {
+                    const d = res.data;
+                    const srcSelect = $('#restore-source-key');
+                    srcSelect.html(`<option value="all">Semua Device di File (${Number(d.total_messages || 0).toLocaleString('id-ID')} pesan)</option>`);
+
+                    (d.source_devices || []).forEach(function(sd) {
+                        const phoneTxt = sd.device_phone ? ` (+${sd.device_phone})` : '';
+                        const matchTxt = sd.matched_device_id ? ` → cocok: ${sd.matched_device_name}` : ' → belum ada device cocok (pilih manual di kanan)';
+                        srcSelect.append(
+                            `<option value="${escapeHtmlText(sd.source_key)}">${escapeHtmlText(sd.device_name)}${escapeHtmlText(phoneTxt)} — ${Number(sd.message_count).toLocaleString('id-ID')} pesan${escapeHtmlText(matchTxt)}</option>`
+                        );
+                    });
+
+                    // Jika hanya ada 1 source device dan cocok dengan target, bantu preselect target
+                    if (d.source_devices && d.source_devices.length === 1 && d.source_devices[0].matched_device_id) {
+                        $('#restore-target-device-id').val(String(d.source_devices[0].matched_device_id));
+                    } else {
+                        $('#restore-target-device-id').val('0');
+                    }
+
+                    $('#restore-inspect-summary').text(
+                        `Ditemukan ${Number(d.total_messages || 0).toLocaleString('id-ID')} pesan dari ${(d.source_devices || []).length} device sumber.`
+                    );
+                    if (d.format === 'zip') {
+                        $('#restore-inspect-media-badge').text(`${Number(d.media_entries_in_zip || 0).toLocaleString('id-ID')} file media di dalam ZIP`);
+                        $('#wrap-restore-media').removeClass('hidden');
+                    } else {
+                        $('#restore-inspect-media-badge').text(`Format ${String(d.format || '').toUpperCase()} (tanpa bundel media)`);
+                        $('#wrap-restore-media').addClass('hidden');
+                    }
+                    $('#restore-mapping-panel').removeClass('hidden');
+                } else {
+                    Swal.fire({ icon: 'error', title: 'Gagal Analisa', text: (res && res.message) || 'File backup tidak dapat dibaca.' });
+                }
+            },
+            error: function() {
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Gagal terhubung ke server saat menganalisa file backup.' });
+            },
+            complete: function() {
+                btn.prop('disabled', false).text('Analisa File Backup');
+            }
+        });
+    }
+
+    $('#btn-inspect-restore').on('click', runInspectRestore);
+
+    $('#restore-file-input').on('change', function() {
+        if (this.files && this.files.length > 0) {
+            $('#restore-auto-select').val('');
+            runInspectRestore();
+        }
+    });
+
+    $('#restore-auto-select').on('change', function() {
+        if ($(this).val()) {
+            $('#restore-file-input').val('');
+            runInspectRestore();
+        }
+    });
+
+    window.selectAutoBackupForRestore = function(filename) {
+        $('#restore-file-input').val('');
+        $('#restore-auto-select').val(filename);
+        const card = document.getElementById('restore-chat-card');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        runInspectRestore();
+    };
+
+    $('#btn-execute-restore').on('click', function() {
+        const fd = buildRestoreFormData();
+        if (!fd) {
+            Swal.fire({ icon: 'warning', title: 'Pilih File Backup', text: 'Silakan pilih file backup terlebih dahulu.' });
+            return;
+        }
+
+        const targetLabel = $('#restore-target-device-id option:selected').text().trim();
+        const sourceLabel = $('#restore-source-key option:selected').text().trim();
+
+        Swal.fire({
+            icon: 'question',
+            title: 'Konfirmasi Restore Chat',
+            html: `<div class="text-xs text-left space-y-1.5 text-gray-600">
+                <div><strong>Sumber dari File:</strong> ${escapeHtmlText(sourceLabel)}</div>
+                <div><strong>Target Device:</strong> ${escapeHtmlText(targetLabel)}</div>
+            </div>`,
+            showCancelButton: true,
+            confirmButtonColor: '#059669',
+            confirmButtonText: 'Ya, Restore Sekarang',
+            cancelButtonText: 'Batal'
+        }).then(function(confirmRes) {
+            if (!confirmRes.isConfirmed) return;
+
+            fd.append('source_key', $('#restore-source-key').val() || 'all');
+            fd.append('target_device_id', $('#restore-target-device-id').val() || 0);
+            fd.append('skip_duplicates', $('#restore-skip-duplicates').is(':checked') ? '1' : '0');
+            fd.append('restore_media', $('#restore-include-media').is(':checked') ? '1' : '0');
+
+            const btn = $('#btn-execute-restore').prop('disabled', true);
+            const origHtml = btn.html();
+            btn.text('Memulihkan Chat...');
+
+            $.ajax({
+                url: BASEURL + '/backup/executeRestore',
+                type: 'POST',
+                data: fd,
+                processData: false,
+                contentType: false,
+                dataType: 'json',
+                success: function(res) {
+                    if (res && res.status === 'success') {
+                        refreshBackupPreview();
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Restore Chat Berhasil!',
+                            text: res.message
+                        });
+                    } else {
+                        Swal.fire({ icon: 'error', title: 'Restore Gagal', text: (res && res.message) || 'Terjadi kesalahan saat restore.' });
+                    }
+                },
+                error: function() {
+                    Swal.fire({ icon: 'error', title: 'Error', text: 'Gagal terhubung ke server saat menjalankan restore.' });
+                },
+                complete: function() {
+                    btn.prop('disabled', false).html(origHtml);
+                }
+            });
+        });
+    });
 
     updateFormatCardsUI();
 })();

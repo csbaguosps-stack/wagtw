@@ -1,6 +1,6 @@
 # 🚀 WAGTW - WhatsApp Multi-Device Gateway & AI Marketing Platform
 
-![Version](https://img.shields.io/badge/Version-3.4.0-emerald?style=flat-square)
+![Version](https://img.shields.io/badge/Version-3.4.1-emerald?style=flat-square)
 ![PHP](https://img.shields.io/badge/PHP-7.4%20|%208.0%20|%208.1%20|%208.2-blue?style=flat-square)
 ![Node.js](https://img.shields.io/badge/Node.js-20.x%20LTS%20(Recommended)-green?style=flat-square)
 ![Baileys](https://img.shields.io/badge/Engine-Baileys%20v7%20(Pure%20WebSocket)-purple?style=flat-square)
@@ -16,14 +16,17 @@
 
 ---
 
-## 🚀 Changelog & Recent Updates (v3.4.0)
+## 🚀 Changelog & Recent Updates (v3.4.1)
 
-### What's New in v3.4.0
+### What's New in v3.4.0 – v3.4.1
 
-#### 1. 💾 Role-Restricted Backup Chat Menu (`super_admin` & `admin` Only)
+#### 1. 💾 Role-Restricted Backup & Restore Chat Menu (`super_admin` & `admin` Only)
 - **Dedicated Chat Backup Center (`/backup`)**:
   - Added a new **Backup Chat** sidebar menu and controller (`Backup.php`, `Backup_model.php`) accessible exclusively to `super_admin` (all devices globally) and `admin` (devices within their own admin & sub-user scope), strictly blocking `user` role access (`HTTP 403` / redirect).
   - Supports exporting **all devices** at once or **individual devices**, with optional date-range and message-direction filters plus live pre-download statistics (message count, contact count, media file count, and disk usage).
+- **Restore Chat Per Device (`ZIP` / `JSON` / `CSV`)**:
+  - Added 2-step **Restore Chat Sesuai Device** (`inspectRestore` & `executeRestore`) supporting both uploaded backup files and stored 7-day auto-backup archives.
+  - Automatically detects source devices inside the backup file and lets admins either auto-match by original device ID/phone or remap any source device's messages directly into a selected active target device—with duplicate protection and automatic restoration of WA Web media attachments from `.zip` archives into `public/uploads/waweb/`.
 - **Multiple Export Formats Without Row Truncation**:
   - **Full ZIP Archive (`.zip`)**: Bundles an offline WhatsApp-style **HTML Viewer** (`chats.html`), structured `chats.json`, Excel-ready UTF-8 `chats.csv`, `README.txt`, and local WA Web media attachments (`media/...`) using cursor-based chunking (`1,000` rows per batch).
   - Also supports standalone **HTML Offline Viewer (`.html`)**, **JSON (`.json`)**, and **CSV (`.csv`)** downloads, plus a **Per-Device Quick Backup** table.

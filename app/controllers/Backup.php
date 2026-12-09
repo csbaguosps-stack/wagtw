@@ -301,6 +301,118 @@ class Backup extends Controller {
     }
 
     /**
+     * AJAX: Analisa isi file backup (.zip / .json / .csv) untuk pemetaan device sebelum restore
+     */
+    public function inspectRestore()
+    {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') return;
+
+        @set_time_limit(0);
+        $curUid = intval($_SESSION['user_id'] ?? 0);
+        $userId = $this->getVisibleUserIdsString();
+        $model  = $this->model('Backup_model');
+
+        $src = $this->resolveRestoreSourceFromRequest($model, $curUid);
+        if (!$src['ok']) {
+            echo json_encode(['status' => 'error', 'message' => $src['message']]);
+            return;
+        }
+
+        $info = $model->inspectBackupFile($src['path'], $src['ext'], $userId);
+        if (empty($info['ok'])) {
+            echo json_encode(['status' => 'error', 'message' => $info['message'] ?? 'Gagal menganalisa file backup.']);
+            return;
+        }
+
+        echo json_encode([
+            'status' => 'success',
+            'data'   => $info
+        ]);
+    }
+
+    /**
+     * AJAX: Jalankan restore chat (& media ZIP) sesuai target device yang dipilih
+     */
+    public function executeRestore()
+    {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') return;
+
+        @set_time_limit(0);
+        $curUid = intval($_SESSION['user_id'] ?? 0);
+        $userId = $this->getVisibleUserIdsString();
+        $model  = $this->model('Backup_model');
+
+        $src = $this->resolveRestoreSourceFromRequest($model, $curUid);
+        if (!$src['ok']) {
+            echo json_encode(['status' => 'error', 'message' => $src['message']]);
+            return;
+        }
+
+        $options = [
+            'source_key'      => trim((string)($_POST['source_key'] ?? 'all')),
+            'target_device_id'=> intval($_POST['target_device_id'] ?? 0),
+            'skip_duplicates' => !isset($_POST['skip_duplicates']) || ($_POST['skip_duplicates'] !== '0' && $_POST['skip_duplicates'] !== 'false'),
+            'restore_media'   => !isset($_POST['restore_media']) || ($_POST['restore_media'] !== '0' && $_POST['restore_media'] !== 'false'),
+        ];
+
+        $result = $model->executeRestoreFromFile($src['path'], $src['ext'], $userId, $options);
+        if (empty($result['ok'])) {
+            echo json_encode(['status' => 'error', 'message' => $result['message'] ?? 'Proses restore gagal.']);
+            return;
+        }
+
+        $msg = "Restore selesai: {$result['inserted']} pesan dipulihkan";
+        if (($result['updated'] ?? 0) > 0) $msg .= ", {$result['updated']} diperbarui";
+        if (($result['skipped_duplicates'] ?? 0) > 0) $msg .= ", {$result['skipped_duplicates']} duplikat dilewati";
+        if (($result['skipped_unmatched_device'] ?? 0) > 0) $msg .= ", {$result['skipped_unmatched_device']} dilewati (device belum cocok)";
+        if (($result['restored_media_files'] ?? 0) > 0) $msg .= ", {$result['restored_media_files']} file media dipulihkan";
+        $msg .= '.';
+
+        echo json_encode([
+            'status'  => 'success',
+            'message' => $msg,
+            'data'    => $result
+        ]);
+    }
+
+    private function resolveRestoreSourceFromRequest($model, $curUid)
+    {
+        $autoFile = trim((string)($_POST['auto_file'] ?? ''));
+        if ($autoFile !== '') {
+            $path = $model->resolveUserAutoBackupFile($curUid, $autoFile);
+            if ($path === null) {
+                return ['ok' => false, 'message' => 'Arsip auto-backup tidak ditemukan atau sudah kedaluwarsa.'];
+            }
+            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            if (!in_array($ext, ['zip', 'json', 'csv'], true)) {
+                return ['ok' => false, 'message' => 'Format arsip HTML hanya untuk dibaca offline. Gunakan file .zip, .json, atau .csv untuk restore.'];
+            }
+            return ['ok' => true, 'path' => $path, 'ext' => $ext];
+        }
+
+        if (empty($_FILES['backup_file']['name']) || !isset($_FILES['backup_file']['tmp_name'])) {
+            return ['ok' => false, 'message' => 'Silakan pilih file backup (.zip, .json, .csv) atau arsip auto-backup terlebih dahulu.'];
+        }
+
+        if (($_FILES['backup_file']['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
+            return ['ok' => false, 'message' => 'Upload file backup gagal (kode error: ' . intval($_FILES['backup_file']['error']) . ').'];
+        }
+
+        $ext = strtolower(pathinfo($_FILES['backup_file']['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, ['zip', 'json', 'csv'], true)) {
+            return ['ok' => false, 'message' => 'Format file restore harus berupa .zip, .json, atau .csv.'];
+        }
+
+        return [
+            'ok'   => true,
+            'path' => $_FILES['backup_file']['tmp_name'],
+            'ext'  => $ext,
+        ];
+    }
+
+    /**
      * Cron Endpoint Publik (tanpa login): menjalankan backup harian 1x/hari & hapus file > 7 hari
      * URL: https://domain/public/backup/cron
      */
