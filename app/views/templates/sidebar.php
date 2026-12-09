@@ -19,6 +19,7 @@
             elseif (strpos($reqUri, '/webhook') !== false) $currentSegment = 'webhook';
             elseif (strpos($reqUri, '/aiserver') !== false) $currentSegment = 'aiserver';
             elseif (strpos($reqUri, '/aitemplate') !== false) $currentSegment = 'aitemplate';
+            elseif (strpos($reqUri, '/backup') !== false) $currentSegment = 'backup';
             elseif (strpos($reqUri, '/setting') !== false) $currentSegment = 'setting';
             else $currentSegment = 'dashboard';
         }
@@ -92,6 +93,17 @@
                 Template AI WA
                 <span class="ml-auto text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded uppercase">Baru</span>
             </a>
+
+            <?php if (isset($_SESSION['role']) && in_array($_SESSION['role'], ['super_admin', 'admin'], true)): ?>
+            <?php $isBackup = ($currentSegment === 'backup'); ?>
+            <a href="<?= BASEURL; ?>/backup" class="nav-link flex items-center px-4 py-3 rounded-xl transition <?= $isBackup ? 'bg-emerald-50 text-emerald-700 font-semibold active-nav' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium' ?>" data-target="backup">
+                <svg class="w-5 h-5 mr-3 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                </svg>
+                Backup Chat
+                <span class="ml-auto text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.5 rounded uppercase">Admin</span>
+            </a>
+            <?php endif; ?>
 
             <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'super_admin'): ?>
             <?php $isAi = ($currentSegment === 'aiserver'); ?>
