@@ -336,12 +336,22 @@ class Api extends Controller {
             }
         }
 
+        @ignore_user_abort(true);
+        $autoBackupStatus = 'skipped';
+        try {
+            $backupRes = $this->model('Backup_model')->runScheduledAutoBackupIfDue();
+            $autoBackupStatus = $backupRes['status'] ?? 'ok';
+        } catch (Throwable $e) {
+            $autoBackupStatus = 'error';
+        }
+
         echo json_encode([
             'status'              => $engineOnline,
             'engine_online'       => $engineOnline,
             'uptime'              => $statusRes['uptime'] ?? null,
             'active_sessions'     => isset($statusRes['activeSessions']) ? count($statusRes['activeSessions']) : 0,
-            'reconnect_triggered' => $reconnectTriggered
+            'reconnect_triggered' => $reconnectTriggered,
+            'auto_backup'         => $autoBackupStatus
         ]);
     }
 

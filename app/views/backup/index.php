@@ -4,6 +4,8 @@
     $allSummary  = $data['all_summary'] ?? [];
     $zipSupport  = !empty($data['zip_supported']);
     $isSuper     = ($role === 'super_admin');
+    $autoConfig  = $data['auto_config'] ?? [];
+    $autoFiles   = $data['auto_files'] ?? [];
 ?>
 
 <div class="space-y-6 pb-8">
@@ -256,6 +258,131 @@
             </table>
         </div>
     </div>
+
+    <!-- Backup Otomatis Harian (1x/Hari • Retensi 7 Hari) -->
+    <div class="bg-white rounded-2xl sm:rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
+        <div class="p-5 sm:p-6 border-b border-gray-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-base font-bold text-gray-800">Backup Otomatis Harian (Retensi 7 Hari)</h3>
+                    <span id="auto-backup-status-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold <?= !empty($autoConfig['enabled']) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-gray-100 text-gray-600 border border-gray-200' ?>">
+                        <?= !empty($autoConfig['enabled']) ? 'Aktif • Setiap 1 Hari' : 'Nonaktif' ?>
+                    </span>
+                </div>
+                <p class="text-xs text-gray-500 mt-1">
+                    Sistem otomatis membuat arsip backup <strong>1 kali setiap hari</strong> dan <strong>menghapus otomatis</strong> file yang usianya sudah melewati <strong>7 hari</strong>.
+                </p>
+            </div>
+
+            <button type="button" id="btn-run-auto-now" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                <span>Jalankan Backup Otomatis Sekarang</span>
+            </button>
+        </div>
+
+        <!-- Auto Backup Settings Bar -->
+        <div class="p-5 sm:p-6 bg-gray-50/50 border-b border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <div>
+                <label class="block text-[11px] font-bold text-gray-600 mb-1">Status Auto Backup</label>
+                <label class="flex items-center gap-2.5 px-3 py-2 bg-white border border-gray-200 rounded-xl cursor-pointer text-xs font-semibold text-gray-800">
+                    <input type="checkbox" id="auto-backup-enabled" <?= !empty($autoConfig['enabled']) ? 'checked' : '' ?> class="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500">
+                    <span>Aktif (1x / 24 Jam)</span>
+                </label>
+            </div>
+
+            <div>
+                <label for="auto-backup-mode" class="block text-[11px] font-bold text-gray-600 mb-1">Mode Penyimpanan</label>
+                <select id="auto-backup-mode" class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-800 outline-none focus:border-emerald-500">
+                    <option value="all" <?= ($autoConfig['mode'] ?? 'all') === 'all' ? 'selected' : '' ?>>Semua Device (1 Arsip)</option>
+                    <option value="per_device" <?= ($autoConfig['mode'] ?? '') === 'per_device' ? 'selected' : '' ?>>Per Device (File Terpisah)</option>
+                </select>
+            </div>
+
+            <div>
+                <label for="auto-backup-format" class="block text-[11px] font-bold text-gray-600 mb-1">Format Arsip</label>
+                <select id="auto-backup-format" class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-800 outline-none focus:border-emerald-500">
+                    <?php if ($zipSupport): ?>
+                    <option value="zip" <?= ($autoConfig['format'] ?? 'zip') === 'zip' ? 'selected' : '' ?>>ZIP Lengkap</option>
+                    <?php endif; ?>
+                    <option value="html" <?= ($autoConfig['format'] ?? '') === 'html' ? 'selected' : '' ?>>HTML Offline Viewer</option>
+                    <option value="json" <?= ($autoConfig['format'] ?? '') === 'json' ? 'selected' : '' ?>>JSON Terstruktur</option>
+                    <option value="csv" <?= ($autoConfig['format'] ?? '') === 'csv' ? 'selected' : '' ?>>CSV (Excel)</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-[11px] font-bold text-gray-600 mb-1">Media & Retensi</label>
+                <label class="flex items-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-xl cursor-pointer text-xs text-gray-700 font-medium">
+                    <input type="checkbox" id="auto-backup-media" <?= !empty($autoConfig['include_media']) ? 'checked' : '' ?> class="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500">
+                    <span>Media • Hapus &gt;7 Hari</span>
+                </label>
+            </div>
+
+            <div>
+                <button type="button" id="btn-save-auto-config" class="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer">
+                    Simpan Pengaturan
+                </button>
+            </div>
+        </div>
+
+        <!-- Stored Auto Backups Table -->
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="bg-gray-50/70 border-b border-gray-100 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
+                        <th class="py-3 px-4">Nama File Arsip</th>
+                        <th class="py-3 px-4">Format</th>
+                        <th class="py-3 px-4 text-right">Ukuran</th>
+                        <th class="py-3 px-4">Dibuat Pada</th>
+                        <th class="py-3 px-4">Berlaku Hingga (7 Hari)</th>
+                        <th class="py-3 px-4 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody id="auto-backup-files-tbody" class="divide-y divide-gray-100 text-xs sm:text-sm">
+                    <?php if (empty($autoFiles)): ?>
+                    <tr>
+                        <td colspan="6" class="py-8 text-center text-gray-400 text-xs">
+                            Belum ada file auto-backup tersimpan. Klik <strong>"Jalankan Backup Otomatis Sekarang"</strong> atau tunggu siklus harian otomatis.
+                        </td>
+                    </tr>
+                    <?php else: ?>
+                        <?php foreach ($autoFiles as $af): ?>
+                        <tr class="hover:bg-gray-50/60 transition">
+                            <td class="py-3 px-4 font-mono text-xs font-semibold text-gray-800"><?= htmlspecialchars($af['filename']) ?></td>
+                            <td class="py-3 px-4">
+                                <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold uppercase"><?= htmlspecialchars($af['format']) ?></span>
+                            </td>
+                            <td class="py-3 px-4 text-right text-xs font-semibold text-gray-700"><?= htmlspecialchars($af['size_formatted']) ?></td>
+                            <td class="py-3 px-4 text-xs text-gray-600 whitespace-nowrap"><?= htmlspecialchars($af['created_at']) ?></td>
+                            <td class="py-3 px-4 text-xs whitespace-nowrap">
+                                <span class="font-semibold text-amber-700"><?= htmlspecialchars($af['remaining_label']) ?></span>
+                                <span class="block text-[10px] text-gray-400">Hapus otomatis: <?= htmlspecialchars($af['expires_at']) ?></span>
+                            </td>
+                            <td class="py-3 px-4 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1.5">
+                                    <a href="<?= BASEURL ?>/backup/downloadAuto?file=<?= urlencode($af['filename']) ?>" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition">
+                                        Download
+                                    </a>
+                                    <button type="button" onclick="window.deleteAutoBackupFile('<?= htmlspecialchars($af['filename'], ENT_QUOTES) ?>')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition cursor-pointer">
+                                        Hapus
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="px-5 py-3 bg-gray-50 border-t border-gray-100 text-[11px] text-gray-500 flex flex-wrap items-center justify-between gap-2">
+            <span>Backup harian berjalan otomatis bersama keep-alive engine &amp; Cron cPanel: <code class="bg-white px-1.5 py-0.5 rounded border border-gray-200 text-gray-700">GET <?= htmlspecialchars(BASEURL) ?>/backup/cron</code></span>
+            <span class="font-semibold text-emerald-700">Retensi tetap: 7 Hari</span>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -369,6 +496,138 @@
             include_media: '1'
         });
     });
+
+    function escapeHtmlText(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function renderAutoBackupFiles(files) {
+        const tbody = $('#auto-backup-files-tbody');
+        if (!files || !files.length) {
+            tbody.html('<tr><td colspan="6" class="py-8 text-center text-gray-400 text-xs">Belum ada file auto-backup tersimpan. Klik <strong>"Jalankan Backup Otomatis Sekarang"</strong> atau tunggu siklus harian otomatis.</td></tr>');
+            return;
+        }
+
+        let html = '';
+        files.forEach(function(af) {
+            const safeName = escapeHtmlText(af.filename);
+            const dlUrl = BASEURL + '/backup/downloadAuto?file=' + encodeURIComponent(af.filename);
+            html += `<tr class="hover:bg-gray-50/60 transition">
+                <td class="py-3 px-4 font-mono text-xs font-semibold text-gray-800">${safeName}</td>
+                <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold uppercase">${escapeHtmlText(af.format)}</span></td>
+                <td class="py-3 px-4 text-right text-xs font-semibold text-gray-700">${escapeHtmlText(af.size_formatted)}</td>
+                <td class="py-3 px-4 text-xs text-gray-600 whitespace-nowrap">${escapeHtmlText(af.created_at)}</td>
+                <td class="py-3 px-4 text-xs whitespace-nowrap">
+                    <span class="font-semibold text-amber-700">${escapeHtmlText(af.remaining_label)}</span>
+                    <span class="block text-[10px] text-gray-400">Hapus otomatis: ${escapeHtmlText(af.expires_at)}</span>
+                </td>
+                <td class="py-3 px-4 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1.5">
+                        <a href="${dlUrl}" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition">Download</a>
+                        <button type="button" onclick="window.deleteAutoBackupFile('${safeName}')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition cursor-pointer">Hapus</button>
+                    </div>
+                </td>
+            </tr>`;
+        });
+        tbody.html(html);
+    }
+
+    $('#btn-save-auto-config').on('click', function() {
+        const btn = $(this).prop('disabled', true).text('Menyimpan...');
+        const enabled = $('#auto-backup-enabled').is(':checked') ? 1 : 0;
+        $.ajax({
+            url: BASEURL + '/backup/saveAutoConfig',
+            type: 'POST',
+            data: {
+                enabled: enabled,
+                mode: $('#auto-backup-mode').val(),
+                format: $('#auto-backup-format').val(),
+                include_media: $('#auto-backup-media').is(':checked') ? 1 : 0
+            },
+            dataType: 'json',
+            success: function(res) {
+                if (res && res.status === 'success') {
+                    const badge = $('#auto-backup-status-badge');
+                    if (enabled) {
+                        badge.removeClass('bg-gray-100 text-gray-600 border-gray-200').addClass('bg-emerald-50 text-emerald-700 border-emerald-200').text('Aktif • Setiap 1 Hari');
+                    } else {
+                        badge.removeClass('bg-emerald-50 text-emerald-700 border-emerald-200').addClass('bg-gray-100 text-gray-600 border-gray-200').text('Nonaktif');
+                    }
+                    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: res.message, showConfirmButton: false, timer: 2500 });
+                } else {
+                    Swal.fire({ icon: 'error', title: 'Gagal', text: (res && res.message) || 'Gagal menyimpan pengaturan.' });
+                }
+            },
+            error: function() {
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Gagal terhubung ke server.' });
+            },
+            complete: function() {
+                btn.prop('disabled', false).text('Simpan Pengaturan');
+            }
+        });
+    });
+
+    $('#btn-run-auto-now').on('click', function() {
+        const btn = $(this).prop('disabled', true);
+        const origHtml = btn.html();
+        btn.text('Membuat Arsip...');
+
+        $.ajax({
+            url: BASEURL + '/backup/runAutoNow',
+            type: 'POST',
+            dataType: 'json',
+            success: function(res) {
+                if (res && res.status === 'success') {
+                    renderAutoBackupFiles(res.files || []);
+                    Swal.fire({ icon: 'success', title: 'Auto Backup Selesai', text: res.message, timer: 3200, showConfirmButton: false });
+                } else {
+                    Swal.fire({ icon: 'error', title: 'Gagal', text: (res && res.message) || 'Gagal menjalankan backup otomatis.' });
+                }
+            },
+            error: function() {
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Gagal terhubung ke server saat membuat arsip.' });
+            },
+            complete: function() {
+                btn.prop('disabled', false).html(origHtml);
+            }
+        });
+    });
+
+    window.deleteAutoBackupFile = function(filename) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Hapus File Backup?',
+            text: `File "${filename}" akan dihapus permanen dari server.`,
+            showCancelButton: true,
+            confirmButtonColor: '#e11d48',
+            confirmButtonText: 'Ya, Hapus',
+            cancelButtonText: 'Batal'
+        }).then(function(result) {
+            if (!result.isConfirmed) return;
+            $.ajax({
+                url: BASEURL + '/backup/deleteAuto',
+                type: 'POST',
+                data: { file: filename },
+                dataType: 'json',
+                success: function(res) {
+                    if (res && res.status === 'success') {
+                        renderAutoBackupFiles(res.files || []);
+                        Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: res.message, showConfirmButton: false, timer: 2200 });
+                    } else {
+                        Swal.fire({ icon: 'error', title: 'Gagal', text: (res && res.message) || 'Gagal menghapus file.' });
+                    }
+                },
+                error: function() {
+                    Swal.fire({ icon: 'error', title: 'Error', text: 'Gagal terhubung ke server.' });
+                }
+            });
+        });
+    };
 
     updateFormatCardsUI();
 })();

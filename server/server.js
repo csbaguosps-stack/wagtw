@@ -3923,6 +3923,36 @@ setInterval(async () => {
 // Bersihkan data mute expired & otomatis balas pesan yang tertunda setiap 15 detik
 setInterval(cleanupExpiredMutedContacts, 15 * 1000);
 
+// Scheduler Auto-Backup Harian (1x/hari) & Hapus Otomatis > 7 Hari via endpoint PHP /public/backup/cron
+async function triggerDailyBackupCron() {
+    let targetUrl = (process.env.WA_BACKUP_CRON_URL || '').trim();
+    if (!targetUrl && detectedPublicKeepaliveUrl) {
+        try {
+            const u = new URL(detectedPublicKeepaliveUrl);
+            targetUrl = `${u.origin}/public/backup/cron`;
+        } catch (_) {}
+    }
+    if (!targetUrl && !isHostingEnv) {
+        targetUrl = 'http://127.0.0.1/wagtw/public/backup/cron';
+    }
+    if (!targetUrl) return;
+
+    try {
+        const controller = new AbortController();
+        const t = setTimeout(() => controller.abort(), 120000);
+        const res = await fetch(targetUrl, { method: 'GET', signal: controller.signal }).catch(() => null);
+        clearTimeout(t);
+        if (res && res.ok) {
+            const data = await res.json().catch(() => null);
+            if (data && (data.created > 0 || data.deleted_expired > 0)) {
+                console.log(`[AUTO-BACKUP] Harian selesai: ${data.created} arsip dibuat, ${data.deleted_expired} arsip >7 hari dihapus.`);
+            }
+        }
+    } catch (_) {}
+}
+setTimeout(triggerDailyBackupCron, 60 * 1000);
+setInterval(triggerDailyBackupCron, 60 * 60 * 1000);
+
 
 // ─── Auto-Restore Sessions on Startup ────────────────────────────────────────
 async function restoreSessionsFromDB() {

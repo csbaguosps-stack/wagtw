@@ -48,6 +48,8 @@ public/uploads/profiles/*
 !public/uploads/profiles/.gitkeep
 public/uploads/branding/*
 !public/uploads/branding/.gitkeep
+storage/backups/*
+!storage/backups/.htaccess
 
 # --- Diagnostic & Development Scripts ---
 fix_cpanel.php

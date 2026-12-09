@@ -1,7 +1,8 @@
 <?php
 /**
  * WAGTW - Backup Chat Controller
- * Dedicated chat & media backup center restricted exclusively to Super Admin and Admin roles.
+ * Dedicated chat & media backup center restricted exclusively to Super Admin and Admin roles,
+ * supporting manual downloads plus daily auto-backups with 7-day automatic retention cleanup.
  *
  * Coding by cs.baguosps@gmail.com
  * Copyright (c) 2024-2026. All rights reserved.
@@ -11,6 +12,12 @@ class Backup extends Controller {
 
     public function __construct()
     {
+        // Izinkan endpoint publik backup/cron dipanggil oleh cPanel Cron Job atau Node.js scheduler
+        $reqUrl = strtolower(trim($_GET['url'] ?? '', '/'));
+        if ($reqUrl === 'backup/cron') {
+            return;
+        }
+
         if (!isset($_SESSION['user_id'])) {
             header('Location: ' . BASEURL . '/auth');
             exit;
@@ -42,12 +49,15 @@ class Backup extends Controller {
         $model  = $this->model('Backup_model');
         $userId = $this->getVisibleUserIdsString();
         $role   = $_SESSION['role'] ?? 'admin';
+        $curUid = intval($_SESSION['user_id'] ?? 0);
 
         $data['title']         = 'Backup Chat - WAGTW';
         $data['role']          = $role;
         $data['devices']       = $model->getDevicesWithChatStats($userId);
         $data['all_summary']   = $model->getSummaryStats($userId, []);
         $data['zip_supported'] = class_exists('ZipArchive');
+        $data['auto_config']   = $model->getAutoBackupConfig($curUid);
+        $data['auto_files']    = $model->getAutoBackupFiles($curUid);
 
         if (isset($_GET['ajax']) && $_GET['ajax'] == 'true') {
             $this->view('backup/index', $data);
@@ -87,7 +97,7 @@ class Backup extends Controller {
     }
 
     /**
-     * Download file backup chat (ZIP lengkap / HTML / JSON / CSV)
+     * Download file backup chat manual (ZIP lengkap / HTML / JSON / CSV)
      */
     public function download()
     {
@@ -101,6 +111,9 @@ class Backup extends Controller {
 
         if (!in_array($format, ['zip', 'html', 'json', 'csv'], true)) {
             $format = 'zip';
+        }
+        if ($format === 'zip' && !class_exists('ZipArchive')) {
+            $format = 'json';
         }
 
         $deviceLabel = 'Semua_Device';
@@ -119,34 +132,204 @@ class Backup extends Controller {
         }
 
         $dateStamp = date('Y-m-d_His');
-        $baseName  = "Backup_Chat_{$deviceLabel}_{$dateStamp}";
+        $filename  = "Backup_Chat_{$deviceLabel}_{$dateStamp}.{$format}";
+        $exportedBy = [
+            'user_id' => intval($_SESSION['user_id'] ?? 0),
+            'name'    => $_SESSION['name'] ?? '',
+            'role'    => $_SESSION['role'] ?? ''
+        ];
 
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
 
+        if ($format === 'zip') {
+            $tmpZip = tempnam(sys_get_temp_dir(), 'wagtw_dl_');
+            register_shutdown_function(function () use ($tmpZip) {
+                if ($tmpZip && is_file($tmpZip)) @unlink($tmpZip);
+            });
+
+            if (!$model->buildZipArchiveToFile($tmpZip, $userId, $filters, $scopeTitle, $includeMedia, $exportedBy)) {
+                http_response_code(500);
+                echo 'Gagal membuat arsip ZIP backup.';
+                exit;
+            }
+
+            $this->streamFileDownload($tmpZip, $filename, 'application/zip', true);
+            return;
+        }
+
+        $contentTypes = [
+            'csv'  => 'text/csv; charset=utf-8',
+            'json' => 'application/json; charset=utf-8',
+            'html' => 'text/html; charset=utf-8',
+        ];
+        header('Content-Description: File Transfer');
+        header('Content-Type: ' . ($contentTypes[$format] ?? 'application/octet-stream'));
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Expires: 0');
+        header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
+        header('Pragma: public');
+
+        $out = fopen('php://output', 'w');
+        $summary = $model->getSummaryStats($userId, $filters);
         if ($format === 'csv') {
-            $this->streamCsvBackup($model, $userId, $filters, $baseName . '.csv');
+            $model->writeCsvToHandle($out, $userId, $filters);
+        } elseif ($format === 'html') {
+            $model->writeHtmlToHandle($out, $userId, $filters, $scopeTitle, $summary, []);
+        } else {
+            $model->writeJsonToHandle($out, $userId, $filters, $scopeTitle, $summary, $exportedBy, []);
+        }
+        fclose($out);
+        exit;
+    }
+
+    /**
+     * AJAX: Simpan pengaturan Backup Otomatis Harian (1x/hari, berlaku 7 hari)
+     */
+    public function saveAutoConfig()
+    {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') return;
+
+        $curUid = intval($_SESSION['user_id'] ?? 0);
+        $model  = $this->model('Backup_model');
+
+        $cfg = $model->saveAutoBackupConfig($curUid, [
+            'enabled'       => !empty($_POST['enabled']) && $_POST['enabled'] !== '0' && $_POST['enabled'] !== 'false',
+            'mode'          => $_POST['mode'] ?? 'all',
+            'format'        => $_POST['format'] ?? 'zip',
+            'include_media' => !isset($_POST['include_media']) || ($_POST['include_media'] !== '0' && $_POST['include_media'] !== 'false'),
+        ]);
+
+        echo json_encode([
+            'status'  => 'success',
+            'message' => 'Pengaturan Backup Otomatis Harian (retensi 7 hari) berhasil disimpan.',
+            'config'  => $cfg
+        ]);
+    }
+
+    /**
+     * AJAX: Jalankan Backup Otomatis sekarang juga (sekaligus bersihkan arsip > 7 hari)
+     */
+    public function runAutoNow()
+    {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') return;
+
+        @set_time_limit(0);
+        $curUid = intval($_SESSION['user_id'] ?? 0);
+        $model  = $this->model('Backup_model');
+        $result = $model->runScheduledAutoBackup(true, $curUid);
+        $files  = $model->getAutoBackupFiles($curUid);
+
+        $msg = $result['created'] > 0
+            ? "Auto backup selesai: {$result['created']} arsip baru dibuat (berlaku 7 hari)."
+            : 'Tidak ada pesan chat untuk di-backup pada scope akun ini.';
+        if (($result['deleted_expired'] ?? 0) > 0) {
+            $msg .= " {$result['deleted_expired']} file kadaluarsa (>7 hari) dihapus.";
+        }
+
+        echo json_encode([
+            'status'  => 'success',
+            'message' => $msg,
+            'result'  => $result,
+            'files'   => $files
+        ]);
+    }
+
+    /**
+     * Download salah satu arsip auto-backup milik akun login saat ini
+     */
+    public function downloadAuto()
+    {
+        $curUid   = intval($_SESSION['user_id'] ?? 0);
+        $filename = trim((string)($_GET['file'] ?? ''));
+        $model    = $this->model('Backup_model');
+
+        $filePath = $model->resolveUserAutoBackupFile($curUid, $filename);
+        if ($filePath === null) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo 'File backup tidak ditemukan, sudah melewati batas 7 hari, atau akses ditolak.';
             return;
         }
 
-        if ($format === 'json') {
-            $this->streamJsonBackup($model, $userId, $filters, $scopeTitle, $baseName . '.json');
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        $contentTypes = [
+            'zip'  => 'application/zip',
+            'html' => 'text/html; charset=utf-8',
+            'json' => 'application/json; charset=utf-8',
+            'csv'  => 'text/csv; charset=utf-8',
+        ];
+
+        $this->streamFileDownload($filePath, basename($filePath), $contentTypes[$ext] ?? 'application/octet-stream', false);
+    }
+
+    /**
+     * AJAX: Hapus manual file arsip auto-backup sebelum 7 hari
+     */
+    public function deleteAuto()
+    {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') return;
+
+        $curUid   = intval($_SESSION['user_id'] ?? 0);
+        $filename = trim((string)($_POST['file'] ?? ''));
+        $model    = $this->model('Backup_model');
+
+        $filePath = $model->resolveUserAutoBackupFile($curUid, $filename);
+        if ($filePath === null) {
+            echo json_encode(['status' => 'error', 'message' => 'File backup tidak ditemukan.']);
             return;
         }
 
-        if ($format === 'html') {
-            $this->streamHtmlBackup($model, $userId, $filters, $scopeTitle, $baseName . '.html');
-            return;
+        if (@unlink($filePath)) {
+            $files = $model->getAutoBackupFiles($curUid);
+            echo json_encode([
+                'status'  => 'success',
+                'message' => 'File arsip backup berhasil dihapus.',
+                'files'   => $files
+            ]);
+        } else {
+            echo json_encode(['status' => 'error', 'message' => 'Gagal menghapus file arsip backup.']);
         }
+    }
 
-        if (!class_exists('ZipArchive')) {
-            // Fallback aman jika ZipArchive tidak aktif di PHP server
-            $this->streamJsonBackup($model, $userId, $filters, $scopeTitle, $baseName . '.json');
-            return;
+    /**
+     * Cron Endpoint Publik (tanpa login): menjalankan backup harian 1x/hari & hapus file > 7 hari
+     * URL: https://domain/public/backup/cron
+     */
+    public function cron()
+    {
+        @ignore_user_abort(true);
+        @set_time_limit(0);
+        header('Content-Type: application/json');
+
+        $model  = $this->model('Backup_model');
+        $result = $model->runScheduledAutoBackupIfDue();
+        echo json_encode($result);
+    }
+
+    private function streamFileDownload($filePath, $downloadName, $contentType, $deleteAfter = false)
+    {
+        header('Content-Description: File Transfer');
+        header('Content-Type: ' . $contentType);
+        header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+        header('Content-Length: ' . filesize($filePath));
+        header('Expires: 0');
+        header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
+        header('Pragma: public');
+
+        readfile($filePath);
+        if ($deleteAfter && is_file($filePath)) {
+            @unlink($filePath);
         }
-
-        $this->streamZipBackup($model, $userId, $filters, $scopeTitle, $baseName . '.zip', $includeMedia);
+        exit;
     }
 
     private function parseFiltersFromRequest()
@@ -166,361 +349,5 @@ class Backup extends Controller {
             'end_date'   => $endDate,
             'direction'  => $direction,
         ];
-    }
-
-    private function writeCsvToHandle($handle, $model, $userId, $filters)
-    {
-        fwrite($handle, "\xEF\xBB\xBF");
-        fputcsv($handle, [
-            'ID',
-            'Waktu',
-            'Device ID',
-            'Nama Device',
-            'Nomor Device',
-            'Nomor Kontak',
-            'Arah',
-            'Tipe Pesan',
-            'Isi Pesan',
-            'Path Media',
-            'Status',
-            'WA Message ID'
-        ]);
-
-        $lastId = 0;
-        while (true) {
-            $rows = $model->fetchMessagesChunk($userId, $filters, $lastId, 1000);
-            if (empty($rows)) break;
-
-            foreach ($rows as $r) {
-                $lastId = intval($r['id']);
-                fputcsv($handle, [
-                    $r['id'],
-                    $r['created_at'],
-                    $r['device_id'],
-                    $r['device_name'],
-                    !empty($r['device_phone']) ? "'" . $r['device_phone'] : '-',
-                    !empty($r['contact_phone']) ? "'" . $r['contact_phone'] : '-',
-                    $r['direction'] === 'out' ? 'Keluar (Out)' : 'Masuk (In)',
-                    $r['msg_type'] ?? 'text',
-                    $r['message'] ?? '',
-                    $r['media_path'] ?? '',
-                    $r['status'] ?? '',
-                    $r['wa_msg_id'] ?? ''
-                ]);
-            }
-
-            if (count($rows) < 1000) break;
-        }
-    }
-
-    private function streamCsvBackup($model, $userId, $filters, $filename)
-    {
-        header('Content-Description: File Transfer');
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Expires: 0');
-        header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
-        header('Pragma: public');
-
-        $out = fopen('php://output', 'w');
-        $this->writeCsvToHandle($out, $model, $userId, $filters);
-        fclose($out);
-        exit;
-    }
-
-    private function writeJsonToHandle($handle, $model, $userId, $filters, $scopeTitle, $summary, $mediaMap = [])
-    {
-        $meta = [
-            'backup_version' => '3.3.0',
-            'exported_at'    => date('c'),
-            'exported_by'    => [
-                'user_id' => intval($_SESSION['user_id'] ?? 0),
-                'name'    => $_SESSION['name'] ?? '',
-                'role'    => $_SESSION['role'] ?? ''
-            ],
-            'scope'          => $scopeTitle,
-            'filters'        => $filters,
-            'summary'        => $summary
-        ];
-
-        fwrite($handle, "{\n  \"meta\": " . json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ",\n  \"messages\": [\n");
-
-        $lastId = 0;
-        $first  = true;
-        while (true) {
-            $rows = $model->fetchMessagesChunk($userId, $filters, $lastId, 1000);
-            if (empty($rows)) break;
-
-            foreach ($rows as $r) {
-                $lastId = intval($r['id']);
-                $mediaPath = $r['media_path'] ?? null;
-                $item = [
-                    'id'                 => intval($r['id']),
-                    'device_id'          => intval($r['device_id']),
-                    'device_name'        => $r['device_name'],
-                    'device_phone'       => $r['device_phone'],
-                    'contact_phone'      => $r['contact_phone'],
-                    'from_phone'         => $r['from_phone'],
-                    'to_phone'           => $r['to_phone'],
-                    'direction'          => $r['direction'],
-                    'msg_type'           => $r['msg_type'] ?? 'text',
-                    'message'            => $r['message'] ?? '',
-                    'media_path'         => $mediaPath,
-                    'media_archive_path' => ($mediaPath && isset($mediaMap[$mediaPath])) ? $mediaMap[$mediaPath] : null,
-                    'status'             => $r['status'] ?? '',
-                    'wa_msg_id'          => $r['wa_msg_id'] ?? null,
-                    'created_at'         => $r['created_at']
-                ];
-                $prefix = $first ? "    " : ",\n    ";
-                $first  = false;
-                fwrite($handle, $prefix . json_encode($item, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            }
-
-            if (count($rows) < 1000) break;
-        }
-
-        fwrite($handle, "\n  ]\n}\n");
-    }
-
-    private function streamJsonBackup($model, $userId, $filters, $scopeTitle, $filename)
-    {
-        $summary = $model->getSummaryStats($userId, $filters);
-
-        header('Content-Description: File Transfer');
-        header('Content-Type: application/json; charset=utf-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Expires: 0');
-        header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
-        header('Pragma: public');
-
-        $out = fopen('php://output', 'w');
-        $this->writeJsonToHandle($out, $model, $userId, $filters, $scopeTitle, $summary);
-        fclose($out);
-        exit;
-    }
-
-    private function writeHtmlToHandle($handle, $model, $userId, $filters, $scopeTitle, $summary, $mediaMap = [])
-    {
-        $groups = $model->getConversationGroups($userId, $filters);
-
-        $esc = function ($val) {
-            return htmlspecialchars((string)$val, ENT_QUOTES, 'UTF-8');
-        };
-
-        $dateRangeText = (!empty($filters['start_date']) || !empty($filters['end_date']))
-            ? (($filters['start_date'] ?: 'Awal') . ' s/d ' . ($filters['end_date'] ?: 'Sekarang'))
-            : 'Seluruh Riwayat';
-
-        fwrite($handle, "<!DOCTYPE html>\n<html lang=\"id\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n");
-        fwrite($handle, "<title>Backup Chat - " . $esc($scopeTitle) . "</title>\n<style>");
-        fwrite($handle, "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#efeae2;margin:0;color:#111b21}");
-        fwrite($handle, ".topbar{background:#008069;color:#fff;padding:18px 24px;box-shadow:0 2px 8px rgba(0,0,0,.15)}");
-        fwrite($handle, ".topbar h1{margin:0 0 6px;font-size:20px}.meta{font-size:12px;opacity:.9;display:flex;flex-wrap:wrap;gap:14px}");
-        fwrite($handle, ".toolbar{background:#fff;padding:12px 24px;border-bottom:1px solid #d1d7db;position:sticky;top:0;z-index:10;display:flex;gap:12px;align-items:center}");
-        fwrite($handle, ".toolbar input{flex:1;max-width:420px;padding:8px 12px;border:1px solid #d1d7db;border-radius:8px;font-size:13px}");
-        fwrite($handle, ".wrap{max-width:960px;margin:20px auto;padding:0 16px 40px}");
-        fwrite($handle, ".thread{background:#fff;border-radius:12px;margin-bottom:18px;box-shadow:0 1px 4px rgba(0,0,0,.08);overflow:hidden;border:1px solid #e2e8f0}");
-        fwrite($handle, ".thread-hd{background:#f0f2f5;padding:12px 16px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}");
-        fwrite($handle, ".thread-title{font-weight:700;font-size:14px}.thread-sub{font-size:12px;color:#54656f}");
-        fwrite($handle, ".msgs{padding:14px 16px;background:#efeae2;display:flex;flex-direction:column;gap:8px}");
-        fwrite($handle, ".row{display:flex}.row.out{justify-content:flex-end}.row.in{justify-content:flex-start}");
-        fwrite($handle, ".bubble{max-width:78%;padding:8px 11px;border-radius:10px;font-size:13px;line-height:1.45;box-shadow:0 1px 1px rgba(0,0,0,.1);word-break:break-word;white-space:pre-wrap}");
-        fwrite($handle, ".row.out .bubble{background:#d9fdd3;border-top-right-radius:2px}.row.in .bubble{background:#fff;border-top-left-radius:2px}");
-        fwrite($handle, ".time{display:block;text-align:right;font-size:10px;color:#667781;margin-top:4px}");
-        fwrite($handle, ".media-box{margin-bottom:6px}.media-box img,.media-box video{max-width:280px;max-height:260px;border-radius:8px;display:block}");
-        fwrite($handle, ".media-link{display:inline-block;padding:5px 10px;background:rgba(0,0,0,.06);border-radius:6px;font-size:12px;color:#0b5394;text-decoration:none}");
-        fwrite($handle, "</style>\n</head>\n<body>\n");
-
-        fwrite($handle, "<div class=\"topbar\"><h1>Arsip Backup Chat WhatsApp</h1><div class=\"meta\">");
-        fwrite($handle, "<span><strong>Scope:</strong> " . $esc($scopeTitle) . "</span>");
-        fwrite($handle, "<span><strong>Periode:</strong> " . $esc($dateRangeText) . "</span>");
-        fwrite($handle, "<span><strong>Total Pesan:</strong> " . number_format($summary['total_messages']) . "</span>");
-        fwrite($handle, "<span><strong>Total Kontak:</strong> " . number_format($summary['total_contacts']) . "</span>");
-        fwrite($handle, "<span><strong>Diekspor:</strong> " . $esc(date('Y-m-d H:i:s')) . "</span>");
-        fwrite($handle, "</div></div>\n");
-
-        fwrite($handle, "<div class=\"toolbar\"><input type=\"text\" id=\"searchThread\" placeholder=\"Cari nomor kontak atau nama device...\" oninput=\"filterThreads(this.value)\"><span style=\"font-size:12px;color:#667781\">" . count($groups) . " percakapan</span></div>\n");
-        fwrite($handle, "<div class=\"wrap\">\n");
-
-        if (empty($groups)) {
-            fwrite($handle, "<div style=\"background:#fff;padding:24px;border-radius:12px;text-align:center;color:#667781\">Tidak ada pesan yang sesuai dengan filter backup.</div>");
-        }
-
-        foreach ($groups as $g) {
-            $devId   = intval($g['device_id']);
-            $contact = (string)($g['contact_phone'] ?? '');
-            $searchAttr = strtolower($contact . ' ' . ($g['device_name'] ?? '') . ' ' . ($g['device_phone'] ?? ''));
-
-            fwrite($handle, "<div class=\"thread\" data-search=\"" . $esc($searchAttr) . "\">");
-            fwrite($handle, "<div class=\"thread-hd\"><div><div class=\"thread-title\">+" . $esc(ltrim($contact, '+')) . "</div>");
-            fwrite($handle, "<div class=\"thread-sub\">Device: " . $esc($g['device_name']) . (!empty($g['device_phone']) ? ' (+' . $esc($g['device_phone']) . ')' : '') . "</div></div>");
-            fwrite($handle, "<div class=\"thread-sub\">" . intval($g['msg_count']) . " pesan • " . $esc($g['last_at']) . "</div></div>\n");
-            fwrite($handle, "<div class=\"msgs\">\n");
-
-            $lastId = 0;
-            while (true) {
-                $msgs = $model->fetchConversationMessagesChunk($userId, $devId, $contact, $filters, $lastId, 1000);
-                if (empty($msgs)) break;
-
-                foreach ($msgs as $m) {
-                    $lastId = intval($m['id']);
-                    $dirCls = ($m['direction'] === 'out') ? 'out' : 'in';
-                    $msgType = $m['msg_type'] ?? 'text';
-                    $mediaPath = $m['media_path'] ?? '';
-                    $archiveMedia = ($mediaPath !== '' && isset($mediaMap[$mediaPath])) ? $mediaMap[$mediaPath] : '';
-
-                    fwrite($handle, "<div class=\"row {$dirCls}\"><div class=\"bubble\">");
-                    if ($archiveMedia !== '') {
-                        $mUrl = $esc($archiveMedia);
-                        if ($msgType === 'image' || $msgType === 'sticker') {
-                            fwrite($handle, "<div class=\"media-box\"><a href=\"{$mUrl}\" target=\"_blank\"><img src=\"{$mUrl}\" alt=\"media\"></a></div>");
-                        } elseif ($msgType === 'video') {
-                            fwrite($handle, "<div class=\"media-box\"><video controls src=\"{$mUrl}\"></video></div>");
-                        } elseif ($msgType === 'audio') {
-                            fwrite($handle, "<div class=\"media-box\"><audio controls src=\"{$mUrl}\"></audio></div>");
-                        } else {
-                            fwrite($handle, "<div class=\"media-box\"><a class=\"media-link\" href=\"{$mUrl}\" target=\"_blank\">📎 " . $esc(basename($archiveMedia)) . "</a></div>");
-                        }
-                    } elseif ($mediaPath !== '') {
-                        fwrite($handle, "<div class=\"media-box\"><span style=\"font-size:11px;color:#667781\">[Lampiran: " . $esc(basename($mediaPath)) . "]</span></div>");
-                    }
-
-                    $bodyText = trim((string)($m['message'] ?? ''));
-                    if ($bodyText !== '') {
-                        fwrite($handle, $esc($bodyText));
-                    }
-                    fwrite($handle, "<span class=\"time\">" . $esc($m['created_at']) . " • " . $esc($m['status'] ?? '') . "</span>");
-                    fwrite($handle, "</div></div>\n");
-                }
-
-                if (count($msgs) < 1000) break;
-            }
-
-            fwrite($handle, "</div></div>\n");
-        }
-
-        fwrite($handle, "</div>\n<script>function filterThreads(q){q=(q||'').toLowerCase().trim();document.querySelectorAll('.thread').forEach(function(el){el.style.display=!q||(el.getAttribute('data-search')||'').indexOf(q)!==-1?'':'none';});}</script>\n</body>\n</html>");
-    }
-
-    private function streamHtmlBackup($model, $userId, $filters, $scopeTitle, $filename)
-    {
-        $summary = $model->getSummaryStats($userId, $filters);
-
-        header('Content-Description: File Transfer');
-        header('Content-Type: text/html; charset=utf-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Expires: 0');
-        header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
-        header('Pragma: public');
-
-        $out = fopen('php://output', 'w');
-        $this->writeHtmlToHandle($out, $model, $userId, $filters, $scopeTitle, $summary, []);
-        fclose($out);
-        exit;
-    }
-
-    private function streamZipBackup($model, $userId, $filters, $scopeTitle, $zipFilename, $includeMedia = true)
-    {
-        $tmpDir = sys_get_temp_dir();
-        $tmpZip = tempnam($tmpDir, 'wagtw_bak_');
-        $tmpCsv = tempnam($tmpDir, 'wagtw_csv_');
-        $tmpJson = tempnam($tmpDir, 'wagtw_jsn_');
-        $tmpHtml = tempnam($tmpDir, 'wagtw_htm_');
-
-        $cleanupFiles = [$tmpZip, $tmpCsv, $tmpJson, $tmpHtml];
-        register_shutdown_function(function () use ($cleanupFiles) {
-            foreach ($cleanupFiles as $f) {
-                if ($f && is_file($f)) @unlink($f);
-            }
-        });
-
-        $summary = $model->getSummaryStats($userId, $filters);
-
-        // Kumpulkan daftar file media yang masih ada di disk (jika includeMedia = true)
-        $mediaMap = []; // db media_path => path di dalam ZIP ('media/...')
-        $mediaAbsMap = []; // path di dalam ZIP => real absolute path
-        if ($includeMedia) {
-            $lastId = 0;
-            while (true) {
-                $rows = $model->fetchMessagesChunk($userId, $filters, $lastId, 2000);
-                if (empty($rows)) break;
-                foreach ($rows as $r) {
-                    $lastId = intval($r['id']);
-                    $mp = trim((string)($r['media_path'] ?? ''));
-                    if ($mp === '' || isset($mediaMap[$mp])) continue;
-
-                    $real = $model->resolveSafeMediaFilePath($mp);
-                    if ($real !== null) {
-                        $cleanRel = ltrim(str_replace('\\', '/', $mp), '/');
-                        $cleanRel = preg_replace('/^uploads\/waweb\//', '', $cleanRel);
-                        $cleanRel = preg_replace('/^uploads\//', '', $cleanRel);
-                        $zipRel = 'media/' . $cleanRel;
-                        $mediaMap[$mp] = $zipRel;
-                        $mediaAbsMap[$zipRel] = $real;
-                    }
-                }
-                if (count($rows) < 2000) break;
-            }
-        }
-
-        // Tulis CSV, JSON, dan HTML ke file sementara
-        $hCsv = fopen($tmpCsv, 'w');
-        $this->writeCsvToHandle($hCsv, $model, $userId, $filters);
-        fclose($hCsv);
-
-        $hJson = fopen($tmpJson, 'w');
-        $this->writeJsonToHandle($hJson, $model, $userId, $filters, $scopeTitle, $summary, $mediaMap);
-        fclose($hJson);
-
-        $hHtml = fopen($tmpHtml, 'w');
-        $this->writeHtmlToHandle($hHtml, $model, $userId, $filters, $scopeTitle, $summary, $mediaMap);
-        fclose($hHtml);
-
-        $zip = new ZipArchive();
-        if ($zip->open($tmpZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-            http_response_code(500);
-            echo 'Gagal membuat arsip ZIP backup.';
-            exit;
-        }
-
-        $readmeContent = "WAGTW Chat Backup Archive\n"
-            . "=========================\n"
-            . "Exported At   : " . date('Y-m-d H:i:s') . "\n"
-            . "Exported By   : " . ($_SESSION['name'] ?? '-') . " (" . ($_SESSION['role'] ?? '-') . ")\n"
-            . "Scope         : " . $scopeTitle . "\n"
-            . "Total Messages: " . $summary['total_messages'] . "\n"
-            . "Total Contacts: " . $summary['total_contacts'] . "\n"
-            . "Media Files   : " . count($mediaAbsMap) . " (" . $summary['media_size_formatted'] . ")\n\n"
-            . "Contents:\n"
-            . "- chats.html : Open in any browser for WhatsApp-style offline archive viewer\n"
-            . "- chats.json : Structured full backup JSON\n"
-            . "- chats.csv  : Excel-ready UTF-8 CSV table\n"
-            . "- media/     : Attached photos, videos, audio, and documents\n";
-
-        $zip->addFromString('README.txt', $readmeContent);
-        $zip->addFile($tmpCsv, 'chats.csv');
-        $zip->addFile($tmpJson, 'chats.json');
-        $zip->addFile($tmpHtml, 'chats.html');
-
-        foreach ($mediaAbsMap as $zipRel => $absFile) {
-            $zip->addFile($absFile, $zipRel);
-        }
-
-        $zip->close();
-
-        header('Content-Description: File Transfer');
-        header('Content-Type: application/zip');
-        header('Content-Disposition: attachment; filename="' . $zipFilename . '"');
-        header('Content-Length: ' . filesize($tmpZip));
-        header('Expires: 0');
-        header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
-        header('Pragma: public');
-
-        readfile($tmpZip);
-
-        foreach ($cleanupFiles as $f) {
-            if ($f && is_file($f)) @unlink($f);
-        }
-        exit;
     }
 }

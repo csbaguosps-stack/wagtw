@@ -562,6 +562,14 @@ class Device extends Controller {
         if ($result === null) {
             echo json_encode(['status' => 'engine_offline', 'message' => 'WAGTW Engine offline.']); return;
         }
+        @ignore_user_abort(true);
+        try {
+            $backupRes = $this->model('Backup_model')->runScheduledAutoBackupIfDue();
+            $result['auto_backup'] = $backupRes['status'] ?? 'ok';
+        } catch (Throwable $e) {
+            $result['auto_backup'] = 'error';
+        }
+
         $result['engine_uptime'] = $status['uptime'] ?? null;
         $result['active_sessions_count'] = isset($status['activeSessions']) ? count($status['activeSessions']) : 0;
         echo json_encode($result);
