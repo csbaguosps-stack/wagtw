@@ -1,6 +1,6 @@
 # 🚀 WAGTW - WhatsApp Multi-Device Gateway & AI Marketing Platform
 
-![Version](https://img.shields.io/badge/Version-3.3.0-emerald?style=flat-square)
+![Version](https://img.shields.io/badge/Version-3.4.0-emerald?style=flat-square)
 ![PHP](https://img.shields.io/badge/PHP-7.4%20|%208.0%20|%208.1%20|%208.2-blue?style=flat-square)
 ![Node.js](https://img.shields.io/badge/Node.js-20.x%20LTS%20(Recommended)-green?style=flat-square)
 ![Baileys](https://img.shields.io/badge/Engine-Baileys%20v7%20(Pure%20WebSocket)-purple?style=flat-square)
@@ -16,9 +16,29 @@
 
 ---
 
-## 🚀 Changelog & Recent Updates (v3.3.0)
+## 🚀 Changelog & Recent Updates (v3.4.0)
 
-### What's New in v3.3.0
+### What's New in v3.4.0
+
+#### 1. 💾 Role-Restricted Backup Chat Menu (`super_admin` & `admin` Only)
+- **Dedicated Chat Backup Center (`/backup`)**:
+  - Added a new **Backup Chat** sidebar menu and controller (`Backup.php`, `Backup_model.php`) accessible exclusively to `super_admin` (all devices globally) and `admin` (devices within their own admin & sub-user scope), strictly blocking `user` role access (`HTTP 403` / redirect).
+  - Supports exporting **all devices** at once or **individual devices**, with optional date-range and message-direction filters plus live pre-download statistics (message count, contact count, media file count, and disk usage).
+- **Multiple Export Formats Without Row Truncation**:
+  - **Full ZIP Archive (`.zip`)**: Bundles an offline WhatsApp-style **HTML Viewer** (`chats.html`), structured `chats.json`, Excel-ready UTF-8 `chats.csv`, `README.txt`, and local WA Web media attachments (`media/...`) using cursor-based chunking (`1,000` rows per batch).
+  - Also supports standalone **HTML Offline Viewer (`.html`)**, **JSON (`.json`)**, and **CSV (`.csv`)** downloads, plus a **Per-Device Quick Backup** table.
+
+#### 2. ⏰ Daily Automated Backup & 7-Day Auto-Retention Cleanup
+- **Automated Daily Scheduler (Once Every 24 Hours)**:
+  - Runs automatically once per day per eligible `super_admin`/`admin` scope via lock-protected scheduling (`Backup_model::runScheduledAutoBackupIfDue`) triggered by `/public/backup/cron`, `Api::keepalive()`, `Device::autoReconnectCron()`, and the hourly `triggerDailyBackupCron()` scheduler in `server/server.js`.
+  - Configurable from the UI to run **All Devices (1 archive)** or **Per Device (separate files)** in `ZIP`, `HTML`, `JSON`, or `CSV` format, plus a **"Jalankan Backup Otomatis Sekarang"** manual trigger button.
+- **Automatic 7-Day Expiration Cleanup & Secure Storage**:
+  - Auto-backup archives are stored privately inside `storage/backups/user_<id>/` (protected from direct HTTP access via `storage/backups/.htaccess`) and are **automatically deleted once they exceed 7 days (`604,800` seconds)**.
+  - Displays each stored archive's remaining validity countdown with direct **Download** and early **Delete** actions.
+
+---
+
+### Earlier Release: v3.3.0
 
 #### 1. 🤖 Auto-Mute AI on Manual Admin Replies & Per-Chat AI Toggle
 - **Automatic AI Pause on Manual Reply (History WA Web & Mobile/WA Web)**:

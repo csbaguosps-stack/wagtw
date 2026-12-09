@@ -1,6 +1,6 @@
 {
   "name": "wagtw-server",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "WAGTW WhatsApp Engine v3 - Baileys v7 (LID Support)",
   "main": "server.js",
   "author": "cs.baguosps@gmail.com",
