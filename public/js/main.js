@@ -457,6 +457,8 @@ $(document).ready(function() {
         }
     }
 
+    window.syncPwaMenuState = syncPwaMenuState;
+
     if ('serviceWorker' in navigator && typeof BASEURL !== 'undefined') {
         navigator.serviceWorker.register(BASEURL + '/sw.js', { scope: BASEURL + '/' }).catch(function() {});
     }
@@ -504,6 +506,13 @@ $(document).ready(function() {
             return;
         }
 
+        if (!window.deferredPwaPrompt && 'serviceWorker' in navigator && typeof BASEURL !== 'undefined') {
+            try {
+                await navigator.serviceWorker.register(BASEURL + '/sw.js', { scope: BASEURL + '/' });
+                await new Promise(r => setTimeout(r, 400));
+            } catch (_) {}
+        }
+
         if (window.deferredPwaPrompt) {
             try {
                 window.deferredPwaPrompt.prompt();
@@ -532,11 +541,12 @@ $(document).ready(function() {
             </div>`;
         } else if (isAndroid) {
             guideHtml = `<div class="text-left text-xs text-gray-600 space-y-2 leading-relaxed">
-                <p>Jika popup install otomatis belum muncul di browser HP Anda:</p>
+                <p>Popup install otomatis ditahan oleh browser HP (biasanya karena aplikasi baru saja di-uninstall atau setting Brave Shields).</p>
+                <p><strong>Cara langsung memasang di Brave / Chrome Android:</strong></p>
                 <ol class="list-decimal pl-4 space-y-1">
-                    <li>Tap ikon menu browser (<strong>⋮</strong> di Chrome / Brave / Edge).</li>
-                    <li>Pilih <strong>Tambahkan ke layar utama</strong> atau <strong>Install app</strong>.</li>
-                    <li>Konfirmasi <strong>Install</strong> untuk membuat ikon aplikasi di layar utama HP.</li>
+                    <li>Tap ikon titik tiga (<strong>⋮</strong>) di pojok kanan bawah atau kanan atas browser.</li>
+                    <li>Pilih <strong>Tambahkan ke layar utama</strong> / <strong>Install app</strong>.</li>
+                    <li>Pilih <strong>Instal</strong> (bukan sekadar shortcut) agar tampil sebagai aplikasi layar penuh.</li>
                 </ol>
             </div>`;
         } else {

@@ -72,6 +72,6 @@
     </div>
 
     <!-- Main AJAX Engine JS with Cache Buster -->
-    <script src="<?= BASEURL; ?>/js/main.js?v=2.9.0"></script>
+    <script src="<?= BASEURL; ?>/js/main.js?v=2.9.1"></script>
 </body>
 </html>

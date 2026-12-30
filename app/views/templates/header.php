@@ -114,7 +114,18 @@
             opacity: 1;
         }
     </style>
-    <script>const BASEURL = '<?= BASEURL; ?>';</script>
+    <script>
+        const BASEURL = '<?= BASEURL; ?>';
+        window.deferredPwaPrompt = window.deferredPwaPrompt || null;
+        window.addEventListener('beforeinstallprompt', function(e) {
+            e.preventDefault();
+            window.deferredPwaPrompt = e;
+            if (typeof window.syncPwaMenuState === 'function') window.syncPwaMenuState();
+        });
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register(BASEURL + '/sw.js', { scope: BASEURL + '/' }).catch(function() {});
+        }
+    </script>
 </head>
 <body class="bg-gray-50 flex overflow-hidden h-screen text-gray-800" style="height: 100vh; height: 100dvh;">
 

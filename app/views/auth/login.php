@@ -15,7 +15,14 @@
     <link rel="apple-touch-icon" href="<?= BASEURL ?>/icons/icon-192.png">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
-    <script>const BASEURL = '<?= BASEURL; ?>';</script>
+    <script>
+        const BASEURL = '<?= BASEURL; ?>';
+        window.deferredPwaPrompt = window.deferredPwaPrompt || null;
+        window.addEventListener('beforeinstallprompt', function(e) {
+            e.preventDefault();
+            window.deferredPwaPrompt = e;
+        });
+    </script>
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
