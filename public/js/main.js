@@ -151,6 +151,20 @@ $(document).ready(function() {
                 .removeClass('text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium')
                 .addClass('bg-emerald-50 text-emerald-700 font-semibold active-nav');
 
+            // Update active state on Android bottom navigation bar
+            const activeTarget = matched.data('target');
+            $('.mobile-nav-link')
+                .removeClass('text-emerald-600 font-bold')
+                .addClass('text-gray-500 font-medium');
+            $('.mobile-nav-link .mobile-nav-pill').removeClass('bg-emerald-50');
+            if (activeTarget) {
+                const mobMatch = $(`.mobile-nav-link[data-target="${activeTarget}"]`);
+                mobMatch
+                    .removeClass('text-gray-500 font-medium')
+                    .addClass('text-emerald-600 font-bold');
+                mobMatch.find('.mobile-nav-pill').addClass('bg-emerald-50');
+            }
+
             // Update Header Title from link text if appropriate
             const text = matched.contents().filter(function() {
                 return this.nodeType === 3;
@@ -402,7 +416,14 @@ $(document).ready(function() {
     }
 
     $(document).on('click', '#openSidebarBtn', openSidebar);
-    $(document).on('click', '#closeSidebarBtn, #mobileSidebarOverlay, .nav-link', function(e) {
+    $(document).on('click', '#mobileBottomMenuBtn', function() {
+        if (sidebar.hasClass('-translate-x-full')) {
+            openSidebar();
+        } else {
+            closeSidebar();
+        }
+    });
+    $(document).on('click', '#closeSidebarBtn, #mobileSidebarOverlay, .nav-link, .mobile-nav-link', function(e) {
         if(window.innerWidth < 768) {
             closeSidebar();
         }
