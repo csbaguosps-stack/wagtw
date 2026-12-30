@@ -1,6 +1,6 @@
 # 🚀 WAGTW - WhatsApp Multi-Device Gateway & AI Marketing Platform
 
-![Version](https://img.shields.io/badge/Version-3.4.1-emerald?style=flat-square)
+![Version](https://img.shields.io/badge/Version-3.5.0-emerald?style=flat-square)
 ![PHP](https://img.shields.io/badge/PHP-7.4%20|%208.0%20|%208.1%20|%208.2-blue?style=flat-square)
 ![Node.js](https://img.shields.io/badge/Node.js-20.x%20LTS%20(Recommended)-green?style=flat-square)
 ![Baileys](https://img.shields.io/badge/Engine-Baileys%20v7%20(Pure%20WebSocket)-purple?style=flat-square)
@@ -16,9 +16,36 @@
 
 ---
 
-## 🚀 Changelog & Recent Updates (v3.4.1)
+## 🚀 Changelog & Recent Updates (v3.5.0)
 
-### What's New in v3.4.0 – v3.4.1
+### What's New in v3.5.0
+
+#### 1. 📲 Progressive Web App (PWA) & "Install Aplikasi" Menu
+- **Installable Mobile & Desktop Web App**:
+  - Added `public/manifest.json`, `public/sw.js`, and PNG app icons (`public/icons/icon-192.png`, `public/icons/icon-512.png`) with PWA meta tags registered across both the authenticated app (`header.php`) and login screen (`auth/login.php`).
+  - The Service Worker keeps all live chat, API, and session PHP requests network-only (never serving stale messages) while providing a clean offline fallback screen on network loss.
+- **One-Click "Install Aplikasi" Menu**:
+  - Added an **Install Aplikasi** action in the **Sistem** sidebar / mobile drawer (`#btnInstallAppMenu`), hooking `beforeinstallprompt` for native installation, showing **Aplikasi Terpasang • Aktif** when opened in standalone mode, and providing tailored instructions for iOS Safari, Android, and desktop browsers.
+
+#### 2. 📱 Mobile-First Android Navigation & Responsive UI Polish
+- **Android-Style Bottom Navigation Bar & Cleaner Sidebar**:
+  - Reorganized the sidebar into clear sections (`Utama`, `WhatsApp & Pesan`, `AI & Integrasi`, `Sistem`) with single-line items and moved **History WA Web** directly beneath **Dashboard**.
+  - Added a fixed 5-tab mobile bottom navigation bar (`Home`, `WA Web`, `Device`, `Broadcast`, `Menu`) in `footer.php`, hid the redundant mobile topbar, and adopted `100dvh` height sizing for reliable mobile viewport fit.
+- **Mobile Chat, Dashboard, Devices & Broadcast Improvements**:
+  - **History WA Web**: Active conversations expand to full mobile viewport height (`waweb-mobile-chat-open`) with compact attachment/send controls so the reply bar is never clipped; chat header action buttons wrap cleanly underneath on narrow screens.
+  - **Dashboard**: Stat cards render in a balanced `2×2` grid on mobile instead of a long single column.
+  - **Devices**: Per-device action buttons stack neatly below device details on mobile screens.
+  - **Broadcast Create**: Repositioned the floating `Preview WA` button above the mobile bottom navigation bar, made the anti-ban tips banner collapsible on phones, and stacked speed preset cards cleanly.
+
+#### 3. 🗣️ "Anak Jaksel" AI Style & Quick Device AI Activation
+- **"Anak Jaksel" AI Persona Style (`device/index.php` & `server/server.js`)**:
+  - Added **Anak Jaksel** to the **Setting AI → Style** selector and injected selected `device_ai_settings.style` guidelines directly into the AI system prompt (`server/server.js`) while preserving strict factual adherence to each device's Knowledge Base.
+- **Direct "Aktifkan Menu AI" Shortcut**:
+  - Clicking **AI Device OFF** inside History WA Web now offers a direct **Aktifkan Menu AI** button that navigates to `/device?open_ai=<id>` and automatically opens the target device's **Setting AI** modal.
+
+---
+
+### Earlier Release: v3.4.0 – v3.4.1
 
 #### 1. 💾 Role-Restricted Backup & Restore Chat Menu (`super_admin` & `admin` Only)
 - **Dedicated Chat Backup Center (`/backup`)**:
