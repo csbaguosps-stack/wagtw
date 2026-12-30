@@ -1,6 +1,6 @@
-<div class="grid grid-cols-2 gap-3 sm:gap-6 mb-6 sm:mb-8">
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 mb-6 sm:mb-8">
     <div class="bg-gradient-to-br from-white to-blue-50/50 rounded-2xl shadow-sm border border-blue-100 p-4 sm:p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-md hover:border-blue-200">
-        <div class="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+        <div class="flex items-center justify-between gap-1 mb-3 sm:mb-4">
             <div class="p-2.5 sm:p-3 rounded-xl bg-blue-100/50 text-blue-600">
                 <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
             </div>
@@ -13,7 +13,7 @@
     </div>
     
     <div class="bg-gradient-to-br from-white to-emerald-50/50 rounded-2xl shadow-sm border border-emerald-100 p-4 sm:p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-md hover:border-emerald-200">
-        <div class="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+        <div class="flex items-center justify-between gap-1 mb-3 sm:mb-4">
             <div class="p-2.5 sm:p-3 rounded-xl bg-emerald-100/50 text-emerald-600">
                 <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             </div>
@@ -26,7 +26,7 @@
     </div>
 
     <div class="bg-gradient-to-br from-white to-amber-50/50 rounded-2xl shadow-sm border border-amber-100 p-4 sm:p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-md hover:border-amber-200">
-        <div class="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+        <div class="flex items-center justify-between gap-1 mb-3 sm:mb-4">
             <div class="p-2.5 sm:p-3 rounded-xl bg-amber-100/50 text-amber-500">
                 <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
             </div>
@@ -39,7 +39,7 @@
     </div>
 
     <div class="bg-gradient-to-br from-white to-rose-50/50 rounded-2xl shadow-sm border border-rose-100 p-4 sm:p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-md hover:border-rose-200">
-        <div class="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+        <div class="flex items-center justify-between gap-1 mb-3 sm:mb-4">
             <div class="p-2.5 sm:p-3 rounded-xl bg-rose-100/50 text-rose-500">
                 <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             </div>
