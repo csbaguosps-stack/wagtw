@@ -4,10 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="author" content="cs.baguosps@gmail.com">
-    <meta name="theme-color" content="#10b981">
+    <meta name="theme-color" content="#000000">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="<?= htmlspecialchars($data['app_name'] ?? 'WAGTW') ?>">
     <link rel="manifest" href="<?= BASEURL ?>/manifest.json">
     <title><?= $data['title']; ?> - <?= htmlspecialchars($data['app_name'] ?? 'WAGTW') ?></title>

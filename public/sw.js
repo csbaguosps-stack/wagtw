@@ -1,4 +1,4 @@
-const WAGTW_CACHE = 'wagtw-pwa-v1';
+const WAGTW_CACHE = 'wagtw-pwa-v2';
 const STATIC_ASSETS = [
   './manifest.json',
   './icons/icon-192.png',
