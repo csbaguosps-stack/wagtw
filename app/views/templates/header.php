@@ -4,10 +4,19 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="author" content="cs.baguosps@gmail.com">
+    <meta name="theme-color" content="#10b981">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="<?= htmlspecialchars($data['app_name'] ?? 'WAGTW') ?>">
+    <link rel="manifest" href="<?= BASEURL ?>/manifest.json">
     <title><?= $data['title']; ?> - <?= htmlspecialchars($data['app_name'] ?? 'WAGTW') ?></title>
     <?php if (!empty($data['app_logo'])): ?>
     <link rel="icon" href="<?= BASEURL ?>/uploads/branding/<?= $data['app_logo'] ?>">
     <link rel="apple-touch-icon" href="<?= BASEURL ?>/uploads/branding/<?= $data['app_logo'] ?>">
+    <?php else: ?>
+    <link rel="icon" type="image/png" sizes="192x192" href="<?= BASEURL ?>/icons/icon-192.png">
+    <link rel="apple-touch-icon" href="<?= BASEURL ?>/icons/icon-192.png">
     <?php endif; ?>
     <!-- Tailwind CSS (Local Offline with Cache Buster) -->
     <script src="<?= BASEURL ?>/js/tailwindcss.js?v=2.6.2"></script>

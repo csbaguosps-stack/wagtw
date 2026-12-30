@@ -429,4 +429,127 @@ $(document).ready(function() {
         }
     });
 
+    // --- PWA Service Worker & Install Aplikasi ---
+    window.deferredPwaPrompt = window.deferredPwaPrompt || null;
+
+    function isPwaStandalone() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+            || window.navigator.standalone === true;
+    }
+
+    function syncPwaMenuState() {
+        const btn = $('#btnInstallAppMenu');
+        const txt = $('#installAppMenuText');
+        const badge = $('#installAppMenuBadge');
+        if (!btn.length) return;
+
+        if (isPwaStandalone()) {
+            txt.text('Aplikasi Terpasang');
+            badge.removeClass('bg-indigo-600 bg-emerald-600').addClass('bg-emerald-600').text('Aktif');
+            btn.removeClass('text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100')
+               .addClass('text-emerald-700 bg-emerald-50 hover:bg-emerald-100');
+        } else if (window.deferredPwaPrompt) {
+            txt.text('Install Aplikasi');
+            badge.removeClass('bg-emerald-600').addClass('bg-indigo-600').text('Siap');
+        } else {
+            txt.text('Install Aplikasi');
+            badge.removeClass('bg-emerald-600').addClass('bg-indigo-600').text('App');
+        }
+    }
+
+    if ('serviceWorker' in navigator && typeof BASEURL !== 'undefined') {
+        navigator.serviceWorker.register(BASEURL + '/sw.js', { scope: BASEURL + '/' }).catch(function() {});
+    }
+
+    window.addEventListener('beforeinstallprompt', function(e) {
+        e.preventDefault();
+        window.deferredPwaPrompt = e;
+        syncPwaMenuState();
+    });
+
+    window.addEventListener('appinstalled', function() {
+        window.deferredPwaPrompt = null;
+        syncPwaMenuState();
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'success',
+                title: 'WAGTW berhasil dipasang sebagai aplikasi!',
+                showConfirmButton: false,
+                timer: 3000
+            });
+        }
+    });
+
+    window.triggerPwaInstall = async function() {
+        if (window.innerWidth < 768) {
+            closeSidebar();
+        }
+
+        if (isPwaStandalone()) {
+            Swal.fire({
+                icon: 'success',
+                title: 'Aplikasi Sudah Terpasang',
+                text: 'WAGTW saat ini sudah berjalan dalam mode aplikasi terpasang (PWA).'
+            });
+            return;
+        }
+
+        if (window.deferredPwaPrompt) {
+            try {
+                window.deferredPwaPrompt.prompt();
+                const choice = await window.deferredPwaPrompt.userChoice;
+                if (choice && choice.outcome === 'accepted') {
+                    window.deferredPwaPrompt = null;
+                    syncPwaMenuState();
+                }
+            } catch (_) {}
+            return;
+        }
+
+        const ua = navigator.userAgent || '';
+        const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+        const isAndroid = /Android/i.test(ua);
+
+        let guideHtml = '';
+        if (isIos) {
+            guideHtml = `<div class="text-left text-xs text-gray-600 space-y-2 leading-relaxed">
+                <p>Untuk memasang <strong>WAGTW</strong> di iPhone/iPad (Safari):</p>
+                <ol class="list-decimal pl-4 space-y-1">
+                    <li>Tap ikon <strong>Bagikan / Share</strong> (kotak dengan panah ke atas) di bagian bawah Safari.</li>
+                    <li>Gulir ke bawah lalu pilih <strong>Tambahkan ke Layar Utama (Add to Home Screen)</strong>.</li>
+                    <li>Tap <strong>Tambah / Add</strong> di pojok kanan atas.</li>
+                </ol>
+            </div>`;
+        } else if (isAndroid) {
+            guideHtml = `<div class="text-left text-xs text-gray-600 space-y-2 leading-relaxed">
+                <p>Jika popup install otomatis belum muncul di browser HP Anda:</p>
+                <ol class="list-decimal pl-4 space-y-1">
+                    <li>Tap ikon menu browser (<strong>⋮</strong> di Chrome / Brave / Edge).</li>
+                    <li>Pilih <strong>Tambahkan ke layar utama</strong> atau <strong>Install app</strong>.</li>
+                    <li>Konfirmasi <strong>Install</strong> untuk membuat ikon aplikasi di layar utama HP.</li>
+                </ol>
+            </div>`;
+        } else {
+            guideHtml = `<div class="text-left text-xs text-gray-600 space-y-2 leading-relaxed">
+                <p>Untuk memasang <strong>WAGTW</strong> di komputer (Chrome / Edge / Brave):</p>
+                <ol class="list-decimal pl-4 space-y-1">
+                    <li>Klik ikon <strong>Install (⊕ / layar dengan panah)</strong> di sisi kanan address bar browser.</li>
+                    <li>Atau buka menu browser (<strong>⋮</strong>) → <strong>Cast, save, and share</strong> → <strong>Install page as app</strong>.</li>
+                </ol>
+            </div>`;
+        }
+
+        Swal.fire({
+            icon: 'info',
+            title: 'Cara Install Aplikasi WAGTW',
+            html: guideHtml,
+            confirmButtonColor: '#4f46e5',
+            confirmButtonText: 'Mengerti'
+        });
+    };
+
+    syncPwaMenuState();
+
 });

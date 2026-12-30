@@ -5,6 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $data['title']; ?></title>
     <meta name="description" content="Login ke WAGTW - WhatsApp Gateway Platform">
+    <meta name="theme-color" content="#10b981">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="WAGTW">
+    <link rel="manifest" href="<?= BASEURL ?>/manifest.json">
+    <link rel="icon" type="image/png" sizes="192x192" href="<?= BASEURL ?>/icons/icon-192.png">
+    <link rel="apple-touch-icon" href="<?= BASEURL ?>/icons/icon-192.png">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
     <script>const BASEURL = '<?= BASEURL; ?>';</script>
@@ -482,7 +490,12 @@
         // Auto-focus
         $('#username').focus();
     });
-    
+
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function() {
+            navigator.serviceWorker.register(BASEURL + '/sw.js', { scope: BASEURL + '/' }).catch(function() {});
+        });
+    }
     </script>
 </body>
 </html>
