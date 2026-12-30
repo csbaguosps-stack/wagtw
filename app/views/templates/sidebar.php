@@ -134,13 +134,19 @@
                 <span class="truncate">Pengaturan</span>
             </a>
 
-            <!-- Install Aplikasi (PWA) -->
+            <!-- Install & Uninstall Aplikasi (PWA) -->
             <button type="button" id="btnInstallAppMenu" onclick="if(window.triggerPwaInstall) window.triggerPwaInstall()" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] transition text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100 font-semibold cursor-pointer text-left">
                 <svg class="w-[18px] h-[18px] shrink-0 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                 </svg>
                 <span class="truncate" id="installAppMenuText">Install Aplikasi</span>
                 <span id="installAppMenuBadge" class="ml-auto shrink-0 text-[9px] bg-indigo-600 text-white font-bold px-1.5 py-0.5 rounded uppercase tracking-wide">App</span>
+            </button>
+            <button type="button" id="btnUninstallAppMenu" onclick="if(window.triggerPwaUninstall) window.triggerPwaUninstall()" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[12.5px] transition text-rose-700 bg-rose-50/70 hover:bg-rose-100 font-semibold cursor-pointer text-left">
+                <svg class="w-[18px] h-[18px] shrink-0 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                </svg>
+                <span class="truncate">Uninstall Aplikasi</span>
             </button>
         </nav>
         <div class="p-4 border-t border-gray-100 bg-gray-50/50">
