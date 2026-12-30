@@ -175,8 +175,8 @@ $pageTitle = $data['title'] ?? 'History WA Web';
         <div id="waweb-chat-screen" class="hidden flex-1 flex-col h-full">
 
             <!-- Chat Top Header -->
-            <div class="h-16 bg-[#f0f2f5] border-b border-gray-200 px-4 flex items-center justify-between z-10 shrink-0">
-                <div class="flex items-center gap-3 min-w-0">
+            <div class="min-h-[4rem] py-2 md:py-0 md:h-16 bg-[#f0f2f5] border-b border-gray-200 px-3 md:px-4 flex flex-col md:flex-row md:items-center justify-between gap-2 z-10 shrink-0">
+                <div class="flex items-center gap-3 min-w-0 w-full md:w-auto">
                     <!-- Mobile Back Button -->
                     <button type="button" id="btn-back-to-list" class="md:hidden p-1.5 -ml-1 text-gray-600 hover:text-gray-900 rounded-lg">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
@@ -188,42 +188,44 @@ $pageTitle = $data['title'] ?? 'History WA Web';
                     </div>
 
                     <!-- Contact Details -->
-                    <div class="min-w-0">
+                    <div class="min-w-0 flex-1">
                         <div class="flex items-center gap-2">
                             <h4 id="chat-header-title" class="text-sm font-bold text-gray-900 truncate">+62 812-xxxx-xxxx</h4>
-                            <button type="button" id="btn-copy-phone" class="text-gray-400 hover:text-emerald-600 p-0.5" title="Salin Nomor HP">
+                            <button type="button" id="btn-copy-phone" class="text-gray-400 hover:text-emerald-600 p-0.5 shrink-0" title="Salin Nomor HP">
                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
                             </button>
                         </div>
                         <p id="chat-header-subtitle" class="text-[11px] text-gray-500 truncate flex items-center gap-1.5">
-                            <span id="chat-device-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                            <span id="chat-header-device">Device Name</span>
+                            <span id="chat-device-dot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                            <span id="chat-header-device" class="truncate">Device Name</span>
                         </p>
                     </div>
                 </div>
 
-                <!-- Chat Action Buttons -->
-                <div class="flex items-center gap-1">
+                <!-- Chat Action Buttons (Di bawah pada layar mobile, di kanan pada desktop) -->
+                <div class="w-full md:w-auto flex items-center justify-between md:justify-end gap-1.5 pt-1.5 md:pt-0 border-t border-gray-200/70 md:border-t-0">
                     <!-- Status & Toggle Bot AI per Kontak -->
-                    <button type="button" id="btn-toggle-contact-ai" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition shadow-2xs mr-1 whitespace-nowrap" title="Status Bot AI untuk kontak ini">
+                    <button type="button" id="btn-toggle-contact-ai" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition shadow-2xs md:mr-1 whitespace-nowrap" title="Status Bot AI untuk kontak ini">
                         <span id="ai-status-dot" class="w-2 h-2 rounded-full shrink-0"></span>
                         <span id="ai-status-label" class="flex items-center gap-1">AI</span>
                     </button>
 
-                    <!-- Open in WhatsApp Web / App -->
-                    <a id="link-direct-wa" href="#" target="_blank" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-white rounded-xl transition shadow-2xs" title="Buka langsung di WhatsApp">
-                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0012.04 2zm0 18.06c-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.12 8.12 0 01-1.25-4.29c0-4.5 3.66-8.16 8.16-8.16 2.18 0 4.23.85 5.77 2.39a8.11 8.11 0 012.4 5.77c-.01 4.5-3.67 8.15-8.17 8.15z"/></svg>
-                    </a>
-                    
-                    <!-- Refresh active chat -->
-                    <button type="button" id="btn-refresh-chat" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-white rounded-xl transition shadow-2xs" title="Segarkan Percakapan Ini">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                    </button>
+                    <div class="flex items-center gap-1 shrink-0 ml-auto md:ml-0">
+                        <!-- Open in WhatsApp Web / App -->
+                        <a id="link-direct-wa" href="#" target="_blank" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-white rounded-xl transition shadow-2xs" title="Buka langsung di WhatsApp">
+                            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0012.04 2zm0 18.06c-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.12 8.12 0 01-1.25-4.29c0-4.5 3.66-8.16 8.16-8.16 2.18 0 4.23.85 5.77 2.39a8.11 8.11 0 012.4 5.77c-.01 4.5-3.67 8.15-8.17 8.15z"/></svg>
+                        </a>
+                        
+                        <!-- Refresh active chat -->
+                        <button type="button" id="btn-refresh-chat" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-white rounded-xl transition shadow-2xs" title="Segarkan Percakapan Ini">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                        </button>
 
-                    <!-- Delete Conversation -->
-                    <button type="button" id="btn-delete-conversation" class="p-2 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-xl transition shadow-2xs" title="Hapus Seluruh Riwayat Percakapan Ini">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                    </button>
+                        <!-- Delete Conversation -->
+                        <button type="button" id="btn-delete-conversation" class="p-2 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-xl transition shadow-2xs" title="Hapus Seluruh Riwayat Percakapan Ini">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -1528,7 +1530,7 @@ $pageTitle = $data['title'] ?? 'History WA Web';
             btn.addClass('bg-gray-100 hover:bg-purple-50 text-gray-600 hover:text-purple-700 border-gray-200 hover:border-purple-200');
             btn.attr('title', 'Bot AI pada device ini sedang OFF. Klik untuk membuka Pengaturan AI device.');
             dot.addClass('bg-gray-400');
-            label.html('<span>AI Device OFF</span><span class="hidden lg:inline text-[10px] font-semibold text-purple-600">• Aktifkan</span>');
+            label.html('<span>AI Device OFF</span><span class="inline text-[10px] font-semibold text-purple-600">• Aktifkan</span>');
             return;
         }
 

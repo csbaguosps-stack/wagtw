@@ -75,14 +75,14 @@ if ($dbModels) {
     <?php if (!empty($data['devices'])): ?>
     <div class="overflow-x-auto">
         <table class="w-full text-sm">
-            <thead class="bg-gray-50 border-b border-gray-100">
+            <thead class="hidden sm:table-header-group bg-gray-50 border-b border-gray-100">
                 <tr>
                     <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Device</th>
                     <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Package</th>
                     <th class="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wide pr-6">Action</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-gray-50">
+            <tbody class="block sm:table-row-group divide-y divide-gray-100 sm:divide-gray-50">
             <?php foreach ($data['devices'] as $dev):
                 $statusColors = [
                     'connected'     => ['dot' => 'bg-emerald-500', 'text' => 'text-emerald-700', 'bg' => 'bg-emerald-50 border-emerald-200', 'label' => 'Terhubung'],
@@ -94,9 +94,9 @@ if ($dbModels) {
                     'pending'       => ['dot' => 'bg-amber-400',   'text' => 'text-amber-700',   'bg' => 'bg-amber-50 border-amber-200',     'label' => 'Menunggu'],
                 ][$dev['status']] ?? ['dot' => 'bg-gray-400', 'text' => 'text-gray-600', 'bg' => 'bg-gray-50 border-gray-200', 'label' => $dev['status']];
             ?>
-            <tr class="hover:bg-gray-50/70 transition-colors" id="dev-row-<?= $dev['id'] ?>" data-session-id="<?= htmlspecialchars($dev['session_id']) ?>">
+            <tr class="block sm:table-row hover:bg-gray-50/70 transition-colors" id="dev-row-<?= $dev['id'] ?>" data-session-id="<?= htmlspecialchars($dev['session_id']) ?>">
                 <!-- Device Info -->
-                <td class="px-4 py-3.5 min-w-[200px]">
+                <td class="block sm:table-cell px-4 pt-3.5 pb-2 sm:py-3.5 sm:min-w-[200px]">
                     <div class="flex items-center gap-2 mb-1">
                         <span class="w-8 h-8 rounded-xl bg-gray-100 flex items-center justify-center text-gray-500 flex-shrink-0">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
@@ -152,9 +152,9 @@ if ($dbModels) {
                     </div>
                 </td>
 
-                <!-- Actions -->
-                <td class="px-4 py-3.5 text-right">
-                    <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                <!-- Actions (Di bawah pada layar mobile, rata kanan pada desktop) -->
+                <td class="block sm:table-cell px-4 pt-2 pb-3.5 sm:py-3.5 text-left sm:text-right border-t border-gray-100/80 sm:border-t-0">
+                    <div class="flex items-center justify-start sm:justify-end gap-1.5 flex-wrap">
                         <!-- Reconnect Button -->
                         <button onclick="doReconnect('<?= htmlspecialchars($dev['session_id']) ?>')"
                                 title="Hubungkan Ulang Sesi WhatsApp"
