@@ -573,13 +573,38 @@ $(document).ready(function() {
             closeSidebar();
         }
 
+        const ua = navigator.userAgent || '';
+        const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+        const isAndroid = /Android/i.test(ua);
+
+        let hintSteps = '';
+        if (isAndroid) {
+            hintSteps = `<ol class="list-decimal pl-4 space-y-1 mt-1.5">
+                <li>Tekan &amp; tahan ikon <strong>WAGTW</strong> di layar utama HP → pilih <strong>Uninstall / Hapus</strong>.</li>
+                <li>Atau buka <strong>Setelan HP → Aplikasi → WAGTW → Uninstall</strong>.</li>
+            </ol>`;
+        } else if (isIos) {
+            hintSteps = `<ol class="list-decimal pl-4 space-y-1 mt-1.5">
+                <li>Tekan &amp; tahan ikon <strong>WAGTW</strong> di Home Screen → pilih <strong>Hapus App / Remove App</strong>.</li>
+            </ol>`;
+        } else {
+            hintSteps = `<ol class="list-decimal pl-4 space-y-1 mt-1.5">
+                <li>Klik tombol menu (<strong>⋮</strong>) di pojok kanan atas jendela aplikasi WAGTW.</li>
+                <li>Pilih <strong>Uninstall WAGTW</strong> → klik <strong>Remove</strong>.</li>
+            </ol>`;
+        }
+
         const confirmRes = await Swal.fire({
             icon: 'warning',
             title: 'Uninstall Aplikasi WAGTW?',
-            text: 'Service Worker & cache offline PWA di perangkat ini akan dibersihkan.',
+            html: `<div class="text-left text-xs text-gray-600 space-y-2 leading-relaxed">
+                <p>Tombol ini akan membersihkan data cache &amp; Service Worker PWA di browser.</p>
+                <p class="font-semibold text-gray-800">Catatan: Ikon aplikasi di layar perangkat harus dihapus manual melalui sistem:</p>
+                ${hintSteps}
+            </div>`,
             showCancelButton: true,
             confirmButtonColor: '#e11d48',
-            confirmButtonText: 'Ya, Bersihkan & Uninstall',
+            confirmButtonText: 'Bersihkan Cache & Reset PWA',
             cancelButtonText: 'Batal'
         });
         if (!confirmRes.isConfirmed) return;
@@ -604,49 +629,35 @@ $(document).ready(function() {
         window.deferredPwaPrompt = null;
         syncPwaMenuState();
 
-        const ua = navigator.userAgent || '';
-        const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
-        const isAndroid = /Android/i.test(ua);
-
-        let stepsHtml = '';
-        if (isAndroid) {
-            stepsHtml = `<div class="text-left text-xs text-gray-600 space-y-2 leading-relaxed">
-                <p>Service Worker (${swRemoved}) &amp; Cache (${cacheRemoved}) sudah dibersihkan.</p>
-                <p>Untuk menghapus ikon aplikasi dari layar HP:</p>
-                <ol class="list-decimal pl-4 space-y-1">
-                    <li>Tekan &amp; tahan ikon <strong>WAGTW</strong> di layar utama HP.</li>
-                    <li>Pilih <strong>Uninstall</strong> / <strong>Hapus aplikasi</strong> (atau tap ikon ⓘ → <strong>Uninstall</strong>).</li>
-                </ol>
-            </div>`;
-        } else if (isIos) {
-            stepsHtml = `<div class="text-left text-xs text-gray-600 space-y-2 leading-relaxed">
-                <p>Service Worker (${swRemoved}) &amp; Cache (${cacheRemoved}) sudah dibersihkan.</p>
-                <p>Untuk menghapus ikon aplikasi dari iPhone/iPad:</p>
-                <ol class="list-decimal pl-4 space-y-1">
-                    <li>Tekan &amp; tahan ikon <strong>WAGTW</strong> di Home Screen.</li>
-                    <li>Pilih <strong>Hapus App (Remove App)</strong> → <strong>Hapus Bookmark</strong>.</li>
-                </ol>
-            </div>`;
-        } else {
-            stepsHtml = `<div class="text-left text-xs text-gray-600 space-y-2 leading-relaxed">
-                <p>Service Worker (${swRemoved}) &amp; Cache (${cacheRemoved}) sudah dibersihkan.</p>
-                <p>Untuk menghapus jendela aplikasi dari komputer:</p>
-                <ol class="list-decimal pl-4 space-y-1">
-                    <li>Klik menu <strong>⋮</strong> di pojok kanan atas jendela aplikasi WAGTW.</li>
-                    <li>Pilih <strong>Uninstall WAGTW...</strong> → klik <strong>Remove</strong>.</li>
-                </ol>
-            </div>`;
-        }
-
-        Swal.fire({
+        const afterRes = await Swal.fire({
             icon: 'success',
-            title: 'Data PWA Dibersihkan',
-            html: stepsHtml,
+            title: 'Cache PWA Dibersihkan',
+            html: `<div class="text-left text-xs text-gray-600 space-y-2 leading-relaxed">
+                <p>Service Worker (<strong>${swRemoved}</strong>) &amp; Cache offline (<strong>${cacheRemoved}</strong>) telah dibersihkan.</p>
+                <p>Setelah menghapus ikon aplikasi di layar utama, klik <strong>Muat Ulang Halaman</strong> jika ingin meng-install ulang aplikasi dengan tampilan terbaru.</p>
+            </div>`,
+            showCancelButton: true,
             confirmButtonColor: '#059669',
-            confirmButtonText: 'Selesai'
+            confirmButtonText: 'Muat Ulang Halaman',
+            cancelButtonText: 'Tutup'
         });
+        if (afterRes.isConfirmed) {
+            window.location.reload();
+        }
     };
 
+    $(document).on('click', '#btnInstallAppMenu', function(e) {
+        e.preventDefault();
+        if (typeof window.triggerPwaInstall === 'function') window.triggerPwaInstall();
+    });
+
+    $(document).on('click', '#btnUninstallAppMenu', function(e) {
+        e.preventDefault();
+        if (typeof window.triggerPwaUninstall === 'function') window.triggerPwaUninstall();
+    });
+
+    window.addEventListener('wagtw:page_loaded', syncPwaMenuState);
     syncPwaMenuState();
+    setTimeout(syncPwaMenuState, 500);
 
 });
