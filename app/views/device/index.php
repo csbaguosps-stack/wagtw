@@ -1682,5 +1682,23 @@ if ($dbModels) {
         closeModal('qrModal');
     };
 
+    // Auto-buka modal Setting AI jika diarahkan dari History WA Web (?open_ai=DEVICE_ID)
+    setTimeout(function checkAutoOpenAiModal() {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const openAiId = params.get('open_ai');
+            if (!openAiId) return;
+
+            const btn = document.getElementById('btn-ai-device-' + openAiId);
+            if (btn) {
+                btn.click();
+                if (window.history && window.history.replaceState) {
+                    const cleanUrl = window.location.pathname;
+                    window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
+                }
+            }
+        } catch (_) {}
+    }, 150);
+
 })();
 </script>

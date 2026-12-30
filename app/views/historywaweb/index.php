@@ -1525,10 +1525,10 @@ $pageTitle = $data['title'] ?? 'History WA Web';
         dot.removeClass('bg-gray-400 bg-emerald-500 bg-amber-500 animate-pulse');
 
         if (!aiStatus.ai_enabled) {
-            btn.addClass('bg-gray-100 text-gray-500 border-gray-200 cursor-default');
-            btn.attr('title', 'Bot AI pada device ini dalam keadaan OFF di halaman AI Template (/public/aitemplate).');
+            btn.addClass('bg-gray-100 hover:bg-purple-50 text-gray-600 hover:text-purple-700 border-gray-200 hover:border-purple-200');
+            btn.attr('title', 'Bot AI pada device ini sedang OFF. Klik untuk membuka Pengaturan AI device.');
             dot.addClass('bg-gray-400');
-            label.html('<span>AI Device OFF</span>');
+            label.html('<span>AI Device OFF</span><span class="hidden lg:inline text-[10px] font-semibold text-purple-600">• Aktifkan</span>');
             return;
         }
 
@@ -1552,10 +1552,24 @@ $pageTitle = $data['title'] ?? 'History WA Web';
         if (isTogglingAi || !activeConversation || !currentContactAiStatus) return;
 
         if (!currentContactAiStatus.ai_enabled) {
+            const devIdForAi = activeConversation.device_id;
+            const devNameForAi = activeConversation.device_name || ('Device #' + devIdForAi);
             Swal.fire({
                 icon: 'info',
                 title: 'AI Device Sedang Nonaktif',
-                text: 'Fitur AI Auto-Reply untuk device ini belum diaktifkan. Silakan aktifkan terlebih dahulu di menu AI Template (/public/aitemplate).'
+                text: `Fitur AI Auto-Reply untuk device "${devNameForAi}" belum diaktifkan. Klik tombol di bawah untuk langsung menuju halaman Pengaturan AI device tersebut.`,
+                showCancelButton: true,
+                confirmButtonColor: '#7c3aed',
+                confirmButtonText: 'Aktifkan Menu AI',
+                cancelButtonText: 'Tutup'
+            }).then(function(result) {
+                if (!result.isConfirmed) return;
+                const targetUrl = BASEURL + '/device?open_ai=' + encodeURIComponent(devIdForAi);
+                if (typeof window.loadPage === 'function') {
+                    window.loadPage(targetUrl, true);
+                } else {
+                    window.location.href = targetUrl;
+                }
             });
             return;
         }
