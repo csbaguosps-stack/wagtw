@@ -1963,6 +1963,22 @@ async function processAutoreply(sessionId, senderJid, incomingText, fullMsg = nu
             let aiReply = null;
             let sysPrompt = aiConfig.rules || 'Kamu adalah asisten WhatsApp yang ramah dan helpful. Balas dengan singkat dan jelas dalam Bahasa Indonesia.';
 
+            // Terapkan pilihan Style AI dari Setting AI (termasuk Anak Jaksel)
+            let parsedStyles = [];
+            if (aiConfig?.style) {
+                try {
+                    const arr = typeof aiConfig.style === 'string' ? JSON.parse(aiConfig.style) : aiConfig.style;
+                    if (Array.isArray(arr)) parsedStyles = arr.filter(Boolean);
+                } catch (_) {}
+            }
+            if (parsedStyles.length > 0) {
+                let styleGuide = `[GAYA BAHASA / STYLE AI YANG DIPILIH]: ${parsedStyles.join(', ')}.`;
+                if (parsedStyles.includes('Anak Jaksel')) {
+                    styleGuide += `\n- Khusus gaya "Anak Jaksel": Gunakan gaya bahasa santai khas anak muda Jakarta Selatan (campuran natural Bahasa Indonesia + istilah English kasual seperti "literally", "which is", "actually", "honestly", "worth it", "make sense", "prefer", "vibes"), tetap sopan, ramah, dan tetap menyampaikan seluruh detail produk/harga/promo secara akurat sesuai Data AI.`;
+                }
+                sysPrompt += `\n\n${styleGuide}`;
+            }
+
             // ── Aturan Format Balasan WhatsApp (Lengkap, Jelas, Detail & Anti-Gantung) ───
             const waFormatRules = `
 [ATURAN JAWABAN LENGKAP, JELAS, DETAIL & TUNTAS (WAJIB DIIKUTI)]:

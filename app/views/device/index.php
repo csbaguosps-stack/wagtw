@@ -3,7 +3,7 @@
 $aiStyles = [
     'Professional','Helpful','Friendly','Youthful','Formal','Casual','Humorous','Empathetic',
     'Conversational','Informative','Courteous','Authoritative','Supportive','Enthusiastic','Inspirational',
-    'Sarcastic','Cheerful','Analytical','Direct','Reassuring','Playful','Knowledgeable',
+    'Sarcastic','Cheerful','Analytical','Direct','Reassuring','Playful','Knowledgeable','Anak Jaksel',
 ];
 
 // ─── Groq Models ──────────────────────────────────────────────────────────────
