@@ -62,10 +62,30 @@ $pageTitle = $data['title'] ?? 'History WA Web';
     </div>
 </div>
 
+<style>
+@media (max-width: 767px) {
+    #waweb-main-container.waweb-mobile-chat-open {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        height: 100dvh !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        border-radius: 0 !important;
+        border: none !important;
+        z-index: 25 !important;
+    }
+}
+</style>
+
 <!-- ════════════════════════════════════════════════════════════════════════════ -->
 <!--  WHATSAPP WEB MAIN CONTAINER (SPLIT PANE)                                     -->
 <!-- ════════════════════════════════════════════════════════════════════════════ -->
-<div id="waweb-main-container" class="bg-white rounded-3xl shadow-sm border border-gray-200/80 flex overflow-hidden h-[calc(100vh-12rem)] min-h-[580px] max-h-[820px] relative transition-all duration-200">
+<div id="waweb-main-container" class="bg-white rounded-2xl md:rounded-3xl shadow-sm border border-gray-200/80 flex overflow-hidden h-[calc(100dvh-16rem)] min-h-[380px] md:h-[calc(100vh-12rem)] md:min-h-[580px] max-h-[820px] relative transition-all duration-200">
 
     <!-- ──────────────────────────────────────────────────────────────────────── -->
     <!--  LEFT PANE: DAFTAR CHAT / KONTAK                                         -->
@@ -152,7 +172,7 @@ $pageTitle = $data['title'] ?? 'History WA Web';
     <!-- ──────────────────────────────────────────────────────────────────────── -->
     <!--  RIGHT PANE: PERCAKAPAN AKTIF / PESAN CHAT (WHATSAPP WEB THEME)         -->
     <!-- ──────────────────────────────────────────────────────────────────────── -->
-    <div id="waweb-right-pane" class="hidden md:flex flex-1 flex-col bg-[#efeae2] relative overflow-hidden transition-all duration-200">
+    <div id="waweb-right-pane" class="hidden md:flex flex-1 flex-col min-w-0 min-h-0 h-full bg-[#efeae2] relative overflow-hidden transition-all duration-200">
 
         <!-- ── STATE 1: BELUM ADA CHAT YANG DIPILIH (EMPTY STATE) ────────────── -->
         <div id="waweb-empty-state" class="flex-1 flex flex-col items-center justify-center p-8 text-center bg-[#f0f2f5] border-b-8 border-emerald-500">
@@ -172,7 +192,7 @@ $pageTitle = $data['title'] ?? 'History WA Web';
         </div>
 
         <!-- ── STATE 2: ACTIVE CHAT SCREEN ───────────────────────────────────── -->
-        <div id="waweb-chat-screen" class="hidden flex-1 flex-col h-full">
+        <div id="waweb-chat-screen" class="hidden flex-1 flex-col min-h-0 h-full">
 
             <!-- Chat Top Header -->
             <div class="min-h-[4rem] py-2 md:py-0 md:h-16 bg-[#f0f2f5] border-b border-gray-200 px-3 md:px-4 flex flex-col md:flex-row md:items-center justify-between gap-2 z-10 shrink-0">
@@ -230,16 +250,16 @@ $pageTitle = $data['title'] ?? 'History WA Web';
             </div>
 
             <!-- Chat Messages Scrollable Body (WhatsApp Doodle Background) -->
-            <div id="waweb-messages-container" class="flex-1 overflow-y-auto px-4 md:px-8 py-5 space-y-3 relative" style="background-color: #efeae2; background-image: radial-gradient(#dfd9ce 0.85px, transparent 0.85px), radial-gradient(#dfd9ce 0.85px, #efeae2 0.85px); background-size: 34px 34px; background-position: 0 0, 17px 17px;">
+            <div id="waweb-messages-container" class="flex-1 min-h-0 overflow-y-auto px-3 md:px-8 py-4 md:py-5 space-y-3 relative" style="background-color: #efeae2; background-image: radial-gradient(#dfd9ce 0.85px, transparent 0.85px), radial-gradient(#dfd9ce 0.85px, #efeae2 0.85px); background-size: 34px 34px; background-position: 0 0, 17px 17px;">
                 <!-- Messages will be injected here via JavaScript -->
             </div>
 
             <!-- Bottom Reply & Send Bar -->
-            <div class="bg-[#f0f2f5] border-t border-gray-200 px-4 py-3 z-10 shrink-0 space-y-2">
+            <div class="bg-[#f0f2f5] border-t border-gray-200 px-2.5 py-2 md:px-4 md:py-3 z-10 shrink-0 space-y-2" style="padding-bottom: max(0.5rem, env(safe-area-inset-bottom));">
                 <!-- Preview Media / File Sebelum Dikirim -->
-                <div id="chat-media-preview-bar" class="hidden bg-white border border-emerald-200 rounded-2xl p-2.5 flex items-center justify-between gap-3 shadow-2xs">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div id="chat-media-thumb-wrap" class="w-12 h-12 rounded-xl bg-emerald-50 flex items-center justify-center overflow-hidden shrink-0 border border-emerald-100">
+                <div id="chat-media-preview-bar" class="hidden bg-white border border-emerald-200 rounded-2xl p-2 md:p-2.5 flex items-center justify-between gap-2.5 shadow-2xs">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div id="chat-media-thumb-wrap" class="w-11 h-11 md:w-12 md:h-12 rounded-xl bg-emerald-50 flex items-center justify-center overflow-hidden shrink-0 border border-emerald-100">
                             <img id="chat-media-thumb" src="" alt="Preview" class="hidden w-full h-full object-cover">
                             <svg id="chat-media-doc-icon" class="w-6 h-6 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
                         </div>
@@ -253,23 +273,23 @@ $pageTitle = $data['title'] ?? 'History WA Web';
                     </button>
                 </div>
 
-                <form id="form-send-message" class="flex items-center gap-2">
+                <form id="form-send-message" class="flex items-end gap-1.5 md:gap-2">
                     <input type="hidden" id="active-chat-device-id" value="">
                     <input type="hidden" id="active-chat-contact" value="">
                     <input type="file" id="chat-media-input" class="hidden" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar">
 
                     <!-- Tombol Lampirkan Foto / File -->
-                    <button type="button" id="btn-attach-media" class="w-10 h-10 rounded-2xl bg-white hover:bg-gray-100 border border-gray-200 text-gray-600 hover:text-emerald-600 flex items-center justify-center shadow-2xs transition-all shrink-0 cursor-pointer" title="Kirim Foto atau File (atau Paste Gambar langsung)">
+                    <button type="button" id="btn-attach-media" class="w-9 h-9 md:w-10 md:h-10 rounded-full md:rounded-2xl bg-white hover:bg-gray-100 border border-gray-200 text-gray-600 hover:text-emerald-600 flex items-center justify-center shadow-2xs transition-all shrink-0 cursor-pointer" title="Kirim Foto atau File (atau Paste Gambar langsung)">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>
                     </button>
 
                     <!-- Input Teks Chat -->
-                    <div class="flex-1 relative">
-                        <textarea id="chat-input-text" rows="1" placeholder="Ketik pesan WhatsApp atau tempel foto (Enter untuk kirim)..." class="w-full bg-white border border-gray-200 rounded-2xl px-4 py-2.5 text-xs md:text-sm text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-400 focus:border-emerald-500 outline-none transition resize-none max-h-32 shadow-xs"></textarea>
+                    <div class="flex-1 min-w-0 relative">
+                        <textarea id="chat-input-text" rows="1" placeholder="Ketik pesan atau tempel foto..." class="w-full block bg-white border border-gray-200 rounded-2xl px-3.5 py-2 md:px-4 md:py-2.5 text-sm leading-snug text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-400 focus:border-emerald-500 outline-none transition resize-none max-h-28 shadow-xs"></textarea>
                     </div>
 
                     <!-- Tombol Kirim -->
-                    <button type="submit" id="btn-send-message" class="w-10 h-10 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 transition-all shrink-0 cursor-pointer" title="Kirim Pesan (Enter)">
+                    <button type="submit" id="btn-send-message" class="w-9 h-9 md:w-10 md:h-10 rounded-full md:rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 transition-all shrink-0 cursor-pointer" title="Kirim Pesan (Enter)">
                         <svg class="w-4 h-4 transform rotate-45 -ml-0.5" fill="currentColor" viewBox="0 0 20 20"><path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z"/></svg>
                     </button>
                 </form>
@@ -609,6 +629,7 @@ $pageTitle = $data['title'] ?? 'History WA Web';
         // Responsive Mobile handling
         $('#waweb-left-pane').addClass('hidden md:flex');
         $('#waweb-right-pane').removeClass('hidden').addClass('flex');
+        $('#waweb-main-container').addClass('waweb-mobile-chat-open');
 
         // Highlight active contact item & bersihkan unread badge di list
         $('.chat-contact-item').removeClass('bg-[#f0f2f5] border-l-4 border-emerald-500');
@@ -1169,6 +1190,7 @@ $pageTitle = $data['title'] ?? 'History WA Web';
 
     // Tombol Back di Mobile
     $('#btn-back-to-list').on('click', function() {
+        $('#waweb-main-container').removeClass('waweb-mobile-chat-open');
         $('#waweb-right-pane').addClass('hidden md:flex');
         $('#waweb-left-pane').removeClass('hidden');
     });
@@ -1228,13 +1250,13 @@ $pageTitle = $data['title'] ?? 'History WA Web';
         isFullscreen = enable;
         const container = $('#waweb-main-container');
         if (enable) {
-            container.removeClass('rounded-3xl border h-[calc(100vh-12rem)] min-h-[580px] max-h-[820px] relative')
+            container.removeClass('rounded-2xl md:rounded-3xl border h-[calc(100dvh-16rem)] min-h-[380px] md:h-[calc(100vh-12rem)] md:min-h-[580px] max-h-[820px] relative')
                      .addClass('fixed inset-0 z-50 h-screen w-screen max-h-none rounded-none border-0');
             $('#fullscreen-icon-enter').addClass('hidden');
             $('#fullscreen-icon-exit').removeClass('hidden');
         } else {
             container.removeClass('fixed inset-0 z-50 h-screen w-screen max-h-none rounded-none border-0')
-                     .addClass('rounded-3xl border h-[calc(100vh-12rem)] min-h-[580px] max-h-[820px] relative');
+                     .addClass('rounded-2xl md:rounded-3xl border h-[calc(100dvh-16rem)] min-h-[380px] md:h-[calc(100vh-12rem)] md:min-h-[580px] max-h-[820px] relative');
             $('#fullscreen-icon-exit').addClass('hidden');
             $('#fullscreen-icon-enter').removeClass('hidden');
         }
