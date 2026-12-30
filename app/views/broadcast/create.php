@@ -15,16 +15,16 @@
         </div>
 
         <!-- Mobile Quick Preview Link -->
-        <a href="#section-wa-preview" class="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition shadow-2xs">
+        <button type="button" onclick="document.getElementById('section-wa-preview')?.scrollIntoView({behavior:'smooth', block:'start'})" class="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition shadow-2xs cursor-pointer">
             <span>📱</span>
             <span>Lihat Preview WhatsApp</span>
-        </a>
+        </button>
     </div>
 
     <!-- Banner Edukasi Anti-Banned WhatsApp -->
-    <div class="bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-200/80 rounded-2xl p-4 sm:p-5 shadow-xs">
-        <div class="flex items-start gap-3">
-            <div class="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 font-bold text-base shadow-xs">
+    <div class="bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-200/80 rounded-2xl p-3.5 sm:p-5 shadow-xs">
+        <div class="flex items-start gap-2.5 sm:gap-3">
+            <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 font-bold text-sm sm:text-base shadow-xs">
                 💡
             </div>
             <div class="min-w-0 flex-1">
@@ -32,9 +32,12 @@
                     <h4 class="font-bold text-xs sm:text-sm text-amber-950 flex items-center gap-1.5">
                         <span>Penyebab Nomor WhatsApp Terblokir & Cara Broadcast Aman</span>
                     </h4>
-                    <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 uppercase tracking-wider">Aturan Penting Meta</span>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 uppercase tracking-wider">Aturan Penting Meta</span>
+                        <button type="button" id="btn-toggle-anti-ban-tips" onclick="var g=document.getElementById('anti-ban-tips-grid'); var open=g.classList.contains('hidden'); g.classList.toggle('hidden'); this.textContent = open ? 'Tutup Tips' : 'Lihat Tips';" class="sm:hidden text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white text-amber-900 border border-amber-300 cursor-pointer">Lihat Tips</button>
+                    </div>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2.5 text-[11px] sm:text-xs text-amber-900/90 leading-relaxed">
+                <div id="anti-ban-tips-grid" class="hidden sm:grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2.5 text-[11px] sm:text-xs text-amber-900/90 leading-relaxed">
                     <div class="flex items-start gap-2 bg-white/60 p-2 rounded-xl border border-amber-100">
                         <span class="text-rose-600 font-bold text-sm shrink-0">1.</span>
                         <span><b>Penerima Menekan "Laporkan":</b> 90% ban terjadi karena penerima melapor ke WhatsApp. Selalu aktifkan opsi <i>Balas STOP</i> agar penerima memilih unsubscribe ramah.</span>
@@ -192,7 +195,7 @@
                                 </button>
 
                                 <!-- Popover Dropdown Emoji -->
-                                <div id="emoji-picker-dropdown" class="hidden absolute left-0 top-full mt-2 z-50 bg-white border border-slate-200 rounded-2xl shadow-2xl p-3 w-72 sm:w-80 max-w-[90vw] animate-fade-in text-left">
+                                <div id="emoji-picker-dropdown" class="hidden absolute right-0 sm:left-0 sm:right-auto top-full mt-2 z-50 bg-white border border-slate-200 rounded-2xl shadow-2xl p-3 w-72 sm:w-80 max-w-[85vw] animate-fade-in text-left">
                                     <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
                                         <span class="text-xs font-bold text-slate-800 flex items-center gap-1">
                                             <span>✨</span> Pilih Emoji WhatsApp
@@ -335,7 +338,7 @@
                         <!-- Profil Kecepatan -->
                         <div class="mb-4">
                             <label class="block text-xs font-bold text-indigo-950 uppercase tracking-wider mb-1.5">Pilih Profil Keamanan:</label>
-                            <div class="grid grid-cols-3 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <button type="button" id="btn-preset-safe" onclick="window.applySpeedPreset('safe')" class="p-2 sm:p-2.5 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-900 text-left transition cursor-pointer shadow-xs">
                                     <div class="font-bold text-xs flex items-center gap-1">
                                         <span>🛡️</span>
@@ -440,9 +443,9 @@
                                 <span>🎲</span>
                             </button>
                             <!-- Mobile Kembali ke Form Button -->
-                            <a href="#form-broadcast" class="lg:hidden text-xs text-indigo-600 hover:text-indigo-800 font-semibold px-2 py-1 bg-slate-100 rounded-lg">
+                            <button type="button" onclick="document.getElementById('form-broadcast')?.scrollIntoView({behavior:'smooth', block:'start'})" class="lg:hidden text-xs text-indigo-600 hover:text-indigo-800 font-semibold px-2 py-1 bg-slate-100 rounded-lg cursor-pointer">
                                 ⬆️ Form
-                            </a>
+                            </button>
                         </div>
                     </div>
 
@@ -564,12 +567,27 @@
     </form>
 </div>
 
-<!-- Floating Action Pill on Mobile (Quick Preview Scroll) -->
-<div class="lg:hidden fixed bottom-4 right-4 z-40">
-    <a href="#section-wa-preview" class="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 text-xs border border-emerald-400/40 transition transform active:scale-95">
+<!-- Floating Action Pill on Mobile (Diposisikan rapi di atas bottom navigation bar) -->
+<style>
+#broadcast-floating-preview {
+    position: fixed;
+    right: 12px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    z-index: 14;
+}
+@media (min-width: 768px) {
+    #broadcast-floating-preview {
+        right: 16px;
+        bottom: 16px;
+        z-index: 20;
+    }
+}
+</style>
+<div id="broadcast-floating-preview" class="lg:hidden">
+    <button type="button" onclick="document.getElementById('section-wa-preview')?.scrollIntoView({behavior:'smooth', block:'start'})" class="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold px-3.5 py-2 rounded-full shadow-lg flex items-center gap-1.5 text-xs border border-emerald-400/40 transition transform active:scale-95 cursor-pointer">
         <span>📱</span>
         <span>Preview WA</span>
-    </a>
+    </button>
 </div>
 
 <script>
