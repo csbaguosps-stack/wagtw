@@ -193,4 +193,4 @@
         </header>
 
         <!-- Main View / AJAX Container -->
-        <main class="flex-1 overflow-x-hidden overflow-y-auto p-4 md:p-6 lg:p-8 w-full" id="ajaxContentProvider">
+        <main class="flex-1 overflow-x-hidden overflow-y-auto p-4 pb-24 md:p-6 lg:p-8 w-full" id="ajaxContentProvider">

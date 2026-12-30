@@ -12,7 +12,28 @@
                 elseif (strpos($reqUriBot, '/dashboard') !== false || strpos($reqUriBot, '/auth') === false) $curSegBot = 'dashboard';
             }
         ?>
-        <nav id="mobileBottomNav" class="md:hidden shrink-0 bg-white/95 backdrop-blur-md border-t border-gray-200 px-1 py-1.5 grid grid-cols-5 items-center z-20 shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.08)]" style="padding-bottom: max(0.375rem, env(safe-area-inset-bottom));">
+        <style>
+            #mobileBottomNav {
+                position: fixed;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                z-index: 15;
+                display: grid;
+                grid-template-columns: repeat(5, minmax(0, 1fr));
+                align-items: center;
+                background: rgba(255, 255, 255, 0.97);
+                backdrop-filter: blur(12px);
+                -webkit-backdrop-filter: blur(12px);
+                border-top: 1px solid #e5e7eb;
+                box-shadow: 0 -4px 20px -6px rgba(0, 0, 0, 0.1);
+                padding: 6px 4px max(8px, env(safe-area-inset-bottom));
+            }
+            @media (min-width: 768px) {
+                #mobileBottomNav { display: none !important; }
+            }
+        </style>
+        <nav id="mobileBottomNav" class="md:hidden">
             <a href="<?= BASEURL; ?>/dashboard" data-target="dashboard" class="mobile-nav-link flex flex-col items-center justify-center gap-0.5 py-1 rounded-xl transition active:scale-95 <?= $curSegBot === 'dashboard' ? 'text-emerald-600 font-bold' : 'text-gray-500 font-medium hover:text-gray-800' ?>">
                 <span class="mobile-nav-pill px-3 py-0.5 rounded-full transition <?= $curSegBot === 'dashboard' ? 'bg-emerald-50' : '' ?>">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>

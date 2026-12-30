@@ -107,7 +107,7 @@
     </style>
     <script>const BASEURL = '<?= BASEURL; ?>';</script>
 </head>
-<body class="bg-gray-50 flex overflow-hidden h-screen text-gray-800">
+<body class="bg-gray-50 flex overflow-hidden h-screen text-gray-800" style="height: 100vh; height: 100dvh;">
 
     <div id="topProgressBar"></div>
     <div id="wagtwToastContainer"></div>
