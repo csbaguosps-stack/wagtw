@@ -147,8 +147,8 @@
     
     <!-- Main Content Wrapper -->
     <div class="flex-1 flex flex-col overflow-hidden w-full relative bg-[#F8FAFC]">
-        <!-- Topbar -->
-        <header class="h-16 bg-white/80 backdrop-blur-md border-b border-gray-100 flex items-center justify-between px-6 z-10 sticky top-0">
+        <!-- Topbar (Disembunyikan di mobile karena sudah ada bottom navigation bar) -->
+        <header class="h-16 bg-white/80 backdrop-blur-md border-b border-gray-100 hidden md:flex items-center justify-between px-6 z-10 sticky top-0">
             <div class="flex items-center">
                 <button id="openSidebarBtn" class="md:hidden text-gray-500 hover:text-emerald-500 focus:outline-none transition-colors">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
